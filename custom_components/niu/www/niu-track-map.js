@@ -1,5 +1,7 @@
 /* NIU cloud trip map for Home Assistant. No external JS dependencies. */
 (() => {
+  const PAGE_SIZE = 5;
+  const CLOUD_PAGE_SIZE = 10;
   const loadAMap = (key, security) => {
     window._AMapSecurityConfig = { securityJsCode: security };
     if (window.AMap) return Promise.resolve(window.AMap);
@@ -47,11 +49,12 @@
       this._rendered = false;
       this._tracks = [];
       this._page = 0;
-      this._cursors = ["0"];
+      this._history = null;
+      this._historyCursor = null;
     }
     setConfig(config) {
-      if ((!config.entity && !config.entry_id) || !config.key || !config.security) {
-        throw new Error("请配置 entity（或 entry_id）、key 和 security");
+      if (!config.entity && !config.entry_id) {
+        throw new Error("请配置车辆的最后行程缩略图实体");
       }
       this._config = {...config};
       if (this.isConnected) this._render();
@@ -75,19 +78,46 @@
       this._rendered = true;
       this.shadowRoot.innerHTML = `
         <style>
-          ha-card { display:block; padding:12px; background:var(--ha-card-background,var(--card-background-color)); border-radius:var(--ha-card-border-radius,12px); }
-          .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
-          button, select { padding:7px; max-width:100%; border-radius:8px; color:var(--primary-text-color); background:var(--secondary-background-color); border:1px solid var(--divider-color); }
+          :host {
+            --niu-accent: var(--niu-trip-accent, var(--primary-color));
+            --niu-surface: var(--niu-trip-surface, var(--ha-card-background, var(--card-background-color)));
+            --niu-text: var(--niu-trip-text, var(--primary-text-color));
+            --niu-muted: var(--niu-trip-muted, var(--secondary-text-color));
+            --niu-outline: var(--niu-trip-outline, var(--divider-color));
+            --niu-tint: color-mix(in srgb, var(--niu-accent) 8%, var(--niu-surface));
+            --niu-list: var(--niu-trip-list, var(--niu-accent));
+            --niu-distance: var(--niu-trip-distance, #168477);
+            --niu-speed: var(--niu-trip-speed, #b9693f);
+            --niu-duration: var(--niu-trip-duration, #6376a8);
+            --niu-radius: var(--niu-trip-radius, 16px);
+            display:block;
+            min-width:0;
+          }
+          ha-card { display:block; padding:var(--niu-trip-padding, 12px); color:var(--niu-text); background:var(--niu-surface); border-radius:var(--niu-radius); box-shadow:none; border:0; }
+          .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+          button { padding:7px 12px; max-width:100%; border-radius:var(--niu-radius); color:var(--niu-text); background:var(--niu-tint); border:1px solid var(--niu-outline); font:inherit; cursor:pointer; }
+          button:focus-visible { outline:2px solid var(--niu-accent); outline-offset:-2px; }
+          button:disabled { opacity:.45; cursor:default; }
+          button:not(:disabled):hover { background:color-mix(in srgb,var(--niu-accent) 15%,var(--niu-surface)); }
           [hidden] { display:none !important; }
-          #trips { display:grid; gap:8px; width:100%; }
-          #trips button { display:flex; align-items:center; gap:12px; text-align:left; cursor:pointer; width:100%; }
-          #trips img { width:90px; height:62px; object-fit:cover; border-radius:8px; flex:none; }
+          #trips { display:grid; gap:8px; width:100%; max-height:clamp(110px,calc(100dvh - 218px),525px); overflow-y:auto; overscroll-behavior:contain; }
+          #trips button { display:flex; align-items:center; gap:10px; text-align:left; width:100%; min-height:65px; padding:7px; background:color-mix(in srgb, var(--niu-list) 10%, var(--niu-surface)); border-color:color-mix(in srgb, var(--niu-list) 23%, var(--niu-surface)); }
+          #trips button:hover { background:color-mix(in srgb, var(--niu-list) 17%, var(--niu-surface)); }
+          #trips img { width:clamp(60px,20vw,90px); height:49px; object-fit:cover; border-radius:calc(var(--niu-radius) - 4px); flex:none; }
           #trips span, #stats dd { min-width:0; overflow-wrap:anywhere; }
-          #map { height:clamp(220px,42vh,380px); width:100%; border-radius:12px; overflow:hidden; }
-          #status { font-size:12px; color:var(--secondary-text-color); margin:8px 0; }
-          #stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr)); gap:8px; margin:10px 0 0; }
-          #stats div { min-width:0; border-radius:12px; padding:8px 10px; background:color-mix(in srgb,#26a69a 10%,var(--card-background-color)); }
-          #stats dt { color:var(--secondary-text-color); font-size:12px; }
+          #trips strong, #trips small { display:block; }
+          #trips strong { font-size:13px; }
+          #trips small { display:inline-block; color:var(--niu-text); margin-top:4px; padding:1px 7px; border-radius:999px; background:color-mix(in srgb,var(--niu-list) 18%,var(--niu-surface)); }
+          #back { margin-bottom:8px; }
+          #map { height:clamp(190px,38dvh,380px); width:100%; border-radius:var(--niu-radius); overflow:hidden; touch-action:none; overscroll-behavior:contain; }
+          #status { font-size:12px; color:var(--niu-muted); margin:8px 0 0; }
+          #status:empty { display:none; }
+          #stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:10px 0 0; }
+          #stats div { --metric-color:var(--niu-list); min-width:0; border-radius:var(--niu-radius); padding:8px 10px; background:color-mix(in srgb,var(--metric-color) 12%,var(--niu-surface)); }
+          #stats .distance { --metric-color:var(--niu-distance); }
+          #stats .speed { --metric-color:var(--niu-speed); }
+          #stats .duration { --metric-color:var(--niu-duration); grid-column:1 / -1; }
+          #stats dt { color:var(--niu-muted); font-size:12px; }
           #stats dd { margin:3px 0 0; font-weight:600; }
         </style>
         <ha-card>
@@ -103,6 +133,11 @@
           </div>
           <div id="status" role="status">正在读取行程…</div>
         </ha-card>`;
+      // Let AMap handle gestures before they reach the enclosing dialog.
+      const map = this._element("map");
+      for (const event of ["touchstart", "touchmove", "touchend", "touchcancel", "wheel"]) {
+        map.addEventListener(event, input => input.stopPropagation(), {passive:true});
+      }
       this._element("prev").onclick = () => this._list(Math.max(0, this._page - 1));
       this._element("next").onclick = () => this._list(this._page + 1);
       this._element("back").onclick = () => {
@@ -112,11 +147,24 @@
         this._status("");
       };
       if (this._config.mode === "latest") await this._detail(this._latest);
-      else await this._list(0);
+      else {
+        this._history = null;
+        this._historyCursor = null;
+        await this._list(0);
+      }
     }
     _element(id) { return this.shadowRoot.getElementById(id); }
     async _ensureMap(request, center) {
-      const AMap = await loadAMap(this._config.key, this._config.security);
+      const config = await this._hass.callWS({type:"niu/map_config", entry_id:this._entryId});
+      if (!this.isConnected || request !== this._request) return false;
+      // Accept legacy cards during migration. The integration settings take precedence.
+      const {key, security} = config || this._config;
+      if (!key || !security) {
+        this._element("map").hidden = true;
+        this._status("请在小牛电动车集成的选项中配置高德地图 Key 和安全密钥");
+        return false;
+      }
+      const AMap = await loadAMap(key, security);
       if (!this.isConnected || request !== this._request) return false;
       if (!this._map) {
         this._AMap = AMap;
@@ -146,14 +194,17 @@
             .map(n => String(n).padStart(2, "0")).join(":") : "—";
       const measure = (value, unit) => value != null && value !== "" ? `${value} ${unit}` : "—";
       const facts = [
-        ["开始时间", this._time(track?.startTime)], ["结束时间", this._time(track?.endTime)],
-        ["行驶距离", measure(track?.distance, "m")], ["平均速度", measure(track?.avespeed, "km/h")],
-        ["骑行时长", elapsed]
+        ["time", "开始时间", this._time(track?.startTime)],
+        ["time", "结束时间", this._time(track?.endTime)],
+        ["distance", "行驶距离", measure(track?.distance, "m")],
+        ["speed", "平均速度", measure(track?.avespeed, "km/h")],
+        ["duration", "骑行时长", elapsed]
       ];
       const stats = this._element("stats");
       stats.replaceChildren();
-      for (const [label, value] of facts) {
+      for (const [metric, label, value] of facts) {
         const box = document.createElement("div");
+        box.className = metric;
         const title = document.createElement("dt");
         const data = document.createElement("dd");
         title.textContent = label;
@@ -165,8 +216,6 @@
     _status(message) { const el=this.shadowRoot.getElementById("status"); if(el) el.textContent=message; }
     async _list(page) {
       if (!this._hass) return this._status("Home Assistant 尚未连接");
-      const index = this._cursors[page];
-      if (index === undefined) return;
       const request = this._listRequest = (this._listRequest || 0) + 1;
       this._request = (this._request || 0) + 1;
       this._element("list").hidden = false;
@@ -175,19 +224,34 @@
       this._element("next").disabled = true;
       this._status("正在读取行程列表…");
       try {
-        const tracks = await this._hass.callWS({
-          type:"niu/tracks", entry_id:this._entryId, index, page_size:10
+        const start = page * PAGE_SIZE;
+        const listCloud = index => this._hass.callWS({
+          type:"niu/tracks", entry_id:this._entryId, index, page_size:CLOUD_PAGE_SIZE
         });
-        if (request !== this._listRequest || !this.isConnected) return;
+        if (this._history === null) {
+          const recent = this._latest?.recent_trips ?? await listCloud("0");
+          if (request !== this._listRequest || !this.isConnected) return;
+          this._history = [...recent];
+          const cursor = recent.at(-1)?.id;
+          this._historyCursor = recent.length >= CLOUD_PAGE_SIZE && cursor !== "0" ? cursor : null;
+        }
+        if (start >= this._history.length && this._historyCursor) {
+          const cursor = this._historyCursor;
+          const earlier = await listCloud(cursor);
+          if (request !== this._listRequest || !this.isConnected) return;
+          const next = earlier.at(-1)?.id;
+          this._historyCursor = earlier.length >= CLOUD_PAGE_SIZE && next !== cursor ? next : null;
+          const known = new Set(this._history.map(trip => trip.trackId));
+          this._history.push(...earlier.filter(trip => !known.has(trip.trackId)));
+        }
+        const tracks = this._history.slice(start, start + PAGE_SIZE);
         this._page = page;
-        const cursor = tracks.at(-1)?.id;
-        this._cursors.length = page + 1;
-        if (tracks.length === 10 && cursor && cursor !== index) this._cursors.push(cursor);
-        this.shadowRoot.getElementById("prev").disabled = page === 0;
-        this.shadowRoot.getElementById("next").disabled = this._cursors[page + 1] === undefined;
+        this._element("prev").disabled = page === 0;
+        this._element("next").disabled = this._history.length <= start + PAGE_SIZE && !this._historyCursor;
         this._tracks = tracks;
         const select = this.shadowRoot.getElementById("trips");
         select.replaceChildren();
+        select.scrollTop = 0;
         tracks.forEach(t => {
           const opt=document.createElement("button");
           opt.type="button"; opt.onclick=() => this._detail(t);
@@ -204,7 +268,11 @@
             } catch (_) { /* Keep the trip selectable if its thumbnail URL is invalid. */ }
           }
           const label=document.createElement("span");
-          label.textContent=dt+" · "+(t.distance ?? "?")+" m";
+          const time = document.createElement("strong");
+          const distance = document.createElement("small");
+          time.textContent = dt;
+          distance.textContent = t.distance == null ? "—" : `${t.distance} m`;
+          label.append(time, distance);
           opt.appendChild(label);
           select.appendChild(opt);
         });
@@ -212,7 +280,8 @@
       } catch(e) {
         if (request !== this._listRequest || !this.isConnected) return;
         this._element("prev").disabled = this._page === 0;
-        this._element("next").disabled = this._cursors[this._page + 1] === undefined;
+        this._element("next").disabled = this._history === null ||
+          (this._history.length <= (this._page + 1) * PAGE_SIZE && !this._historyCursor);
         this._status("行程列表加载失败");
       }
     }
@@ -240,7 +309,7 @@
         if (!await this._ensureMap(request, path[0])) return;
         if (request !== this._request || !this.isConnected) return;
         this._line=new this._AMap.Polyline({
-          path, strokeColor:"#1677ff", strokeWeight:5,
+          path, strokeColor:getComputedStyle(this._element("map")).getPropertyValue("--niu-trip-accent").trim() || "#1677ff", strokeWeight:5,
           strokeOpacity:.9, lineJoin:"round", lineCap:"round"
         });
         this._markers=[
@@ -253,7 +322,7 @@
       } catch(e) {
         if (request !== this._request || !this.isConnected) return;
         this._element("map").hidden = true;
-        this._status("轨迹地图加载失败");
+        this._status(e?.code === "not_ready" ? "轨迹尚未同步，将在下次更新时重试" : "轨迹地图加载失败");
       }
     }
   }

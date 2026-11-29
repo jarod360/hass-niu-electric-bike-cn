@@ -11,10 +11,10 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import NiuAPI, NiuAuthError, NiuConnectionError
-from .track_ws import _track_date, _tracks_from_response
 from .const import (
     CONF_MONITORED_VARIABLES,
     CONF_PASSWORD,
@@ -38,6 +38,15 @@ from .const import (
     TOKEN_MAX_AGE,
     VEHICLE_TITLE,
     get_conf,
+)
+
+from .track_ws import (
+    RECENT_TRIP_LIMIT,
+    _track_date,
+    _tracks_from_response,
+    track_points,
+    trip_key,
+    trip_summary,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -87,6 +96,9 @@ class NiuDataCoordinator(DataUpdateCoordinator):
         self._data_moto: dict[str, Any] | None = None
         self._data_moto_info: dict[str, Any] | None = None
         self._data_track_info: dict[str, Any] | None = None
+        self.recent_trips: list[dict] | None = None
+        self._trip_cache_sn: str | None = None
+        self._trip_store: Store[dict] = Store(hass, 1, f"niu.recent_trips.{config_entry.entry_id}")
 
 
     # ------------------------------------------------------------------
@@ -245,9 +257,58 @@ class NiuDataCoordinator(DataUpdateCoordinator):
         )
 
     async def _update_track_info(self) -> None:
-        self._data_track_info = await self.hass.async_add_executor_job(
-            self.api.get_track_page, self.sn, self.token
+        if self._trip_cache_sn != self.sn:
+            self.recent_trips = None
+            self._trip_cache_sn = self.sn
+        response = await self.hass.async_add_executor_job(
+            self.api.get_track_page, self.sn, self.token, "0", RECENT_TRIP_LIMIT
         )
+        tracks = _tracks_from_response(response)
+        if not tracks and self.recent_trips:
+            return
+        self._data_track_info = response
+        await self._update_recent_trips(tracks)
+
+    async def _async_setup(self) -> None:
+        """Load saved routes before the first scheduled refresh."""
+        saved = await self._trip_store.async_load()
+        if saved and isinstance(saved.get("trips"), list):
+            self._trip_cache_sn = saved.get("sn")
+            self.recent_trips = saved["trips"][:RECENT_TRIP_LIMIT]
+
+    async def _update_recent_trips(self, tracks: list[dict]) -> None:
+        """Fetch details only for new, changed or incomplete recent trips."""
+        previous = {trip_key(trip): trip for trip in self.recent_trips or []}
+        recent = []
+        for item in tracks[:RECENT_TRIP_LIMIT]:
+            trip = trip_summary(item, self.api.rewrite_thumb_url)
+            key = trip_key(trip)
+            existing = previous.get(key)
+            points = None
+            if existing and existing["endTime"] == trip["endTime"] and not existing.get("points_pending"):
+                points = existing["points"]
+            if key[2] == "3":
+                points = []
+            elif points is None and key[0] and key[1] and key[2] in ("1", "2"):
+                try:
+                    response = await self.hass.async_add_executor_job(
+                        self.api.get_track_detail, self.sn, key[0], key[1], self.token, int(key[2])
+                    )
+                    points = track_points(response) or None
+                except (NiuAuthError, NiuConnectionError, ValueError) as err:
+                    _LOGGER.debug("NIU 最近行程轨迹读取失败，下次轮询重试: %s", err)
+                if points is None and existing:
+                    points = existing["points"]
+                    if points is not None:
+                        # Keep the previous route and retry the changed trip at the next poll.
+                        trip["points_pending"] = True
+            trip["points"] = points
+            recent.append(trip)
+        if recent != self.recent_trips:
+            self.recent_trips = recent
+            self._trip_store.async_delay_save(
+                lambda: {"sn": self._trip_cache_sn, "trips": self.recent_trips}, 1
+            )
 
     # ------------------------------------------------------------------
     # 取数（字段名沿用小牛 API 原样，含其自带的 postion 拼写）
@@ -290,7 +351,7 @@ class NiuDataCoordinator(DataUpdateCoordinator):
 
     @property
     def latest_track(self) -> dict[str, Any] | None:
-        tracks = _tracks_from_response(self._data_track_info or {})
+        tracks = _tracks_from_response(self._data_track_info or {}) or self.recent_trips
         return tracks[0] if tracks else None
 
     def track_attributes(self) -> dict[str, Any]:
@@ -299,6 +360,7 @@ class NiuDataCoordinator(DataUpdateCoordinator):
             return {}
         return {
             "entry_id": self.config_entry.entry_id,
+            "recent_trips": self.recent_trips or [],
             "trackId": str(latest.get("trackId") or ""),
             "trackCategory": latest.get("trackCategory"),
             "date": _track_date(latest),

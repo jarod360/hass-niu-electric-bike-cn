@@ -21,6 +21,8 @@ from homeassistant.helpers import selector
 from .api import NiuAPI, NiuAuthError, NiuConnectionError
 from .const import (
     AVAILABLE_SENSORS,
+    CONF_AMAP_KEY,
+    CONF_AMAP_SECURITY,
     SENSOR_NAMES_ZH,
     CONF_MONITORED_VARIABLES,
     CONF_SCAN_INTERVAL,
@@ -308,12 +310,19 @@ class NiuOptionsFlowHandler(OptionsFlow):
         if user_input is not None:
             monitored_variables = user_input.get(CONF_MONITORED_VARIABLES, [])
             error = _validate_sensors(monitored_variables)
-            if error:
+            amap_key = user_input.get(CONF_AMAP_KEY, "").strip()
+            amap_security = user_input.get(CONF_AMAP_SECURITY, "").strip()
+            if bool(amap_key) != bool(amap_security):
+                errors["base"] = "amap_pair_required"
+            elif error:
                 errors["base"] = error
             elif not errors:
                 return self.async_create_entry(
                     title="",
                     data={
+                        **self.config_entry.options,
+                        CONF_AMAP_KEY: amap_key,
+                        CONF_AMAP_SECURITY: amap_security,
                         CONF_MONITORED_VARIABLES: monitored_variables,
                         CONF_SCAN_INTERVAL: int(
                             user_input.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
@@ -325,6 +334,10 @@ class NiuOptionsFlowHandler(OptionsFlow):
         # 表单里显示的还是最初的值。
         data_schema = vol.Schema(
             {
+                vol.Optional(CONF_AMAP_KEY, default=get_conf(self.config_entry, CONF_AMAP_KEY, "")): str,
+                vol.Optional(
+                    CONF_AMAP_SECURITY, default=get_conf(self.config_entry, CONF_AMAP_SECURITY, "")
+                ): selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
                 vol.Optional(
                     CONF_MONITORED_VARIABLES,
                     default=get_conf(

@@ -338,6 +338,8 @@ async def async_setup_entry(
 class NiuSensor(SensorEntity):
     """Representation of a NIU sensor."""
 
+    _unrecorded_attributes = frozenset({"recent_trips"})
+
     def __init__(
         self,
         coordinator: NiuDataCoordinator,

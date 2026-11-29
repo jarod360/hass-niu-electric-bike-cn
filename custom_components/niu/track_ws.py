@@ -10,7 +10,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
+from .const import CONF_AMAP_KEY, CONF_AMAP_SECURITY, DOMAIN, get_conf
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,6 +38,49 @@ def _tracks_from_response(response: dict) -> list[dict]:
     return []
 
 
+RECENT_TRIP_LIMIT = 10
+
+
+def trip_summary(track: dict, rewrite_thumb_url) -> dict:
+    """Build the shared trip schema used by the sensor and dashboard."""
+    return {
+        "id": str(track.get("id") or ""),
+        "trackId": str(track.get("trackId") or ""),
+        "trackCategory": track.get("trackCategory"),
+        "date": _track_date(track),
+        "startTime": track.get("startTime"),
+        "endTime": track.get("endTime"),
+        "distance": track.get("distance"),
+        "avespeed": track.get("avespeed"),
+        "ridingtime": track.get("ridingtime"),
+        "track_thumb": rewrite_thumb_url(track.get("track_thumb")),
+    }
+
+
+def trip_key(track: dict) -> tuple[str, str | None, str]:
+    """Identify one route within a vehicle's cache."""
+    return (track["trackId"], track["date"], str(track["trackCategory"]))
+
+
+def track_points(response: dict) -> list[list[float]]:
+    """Read valid GPS points in riding order."""
+    data = response.get("data")
+    items = data.get("trackItems") if isinstance(data, dict) else None
+    if not isinstance(items, list) or len(items) > 50000:
+        raise ValueError("Invalid NIU trackItems")
+    points = []
+    for item in reversed(items):
+        if not isinstance(item, dict):
+            continue
+        try:
+            lng, lat = float(item["lng"]), float(item["lat"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if -180 <= lng <= 180 and -90 <= lat <= 90:
+            points.append([lng, lat])
+    return points
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "niu/tracks",
@@ -55,33 +98,30 @@ async def ws_tracks(hass, connection, msg):
         return
     coordinator = entry.runtime_data.coordinator
     try:
-        await coordinator._ensure_session()
-        response = await hass.async_add_executor_job(
-            coordinator.api.get_track_page,
-            coordinator.sn,
-            coordinator.token,
-            msg["index"],
-            msg["page_size"],
-        )
-        tracks = _tracks_from_response(response)
-        connection.send_result(
-            msg["id"],
-            [
-                {
-                    "id": str(track.get("id", "")),
-                    "trackId": str(track.get("trackId", "")),
-                    "trackCategory": track.get("trackCategory"),
-                    "date": _track_date(track),
-                    "startTime": track.get("startTime"),
-                    "endTime": track.get("endTime"),
-                    "distance": track.get("distance"),
-                    "avespeed": track.get("avespeed"),
-                    "ridingtime": track.get("ridingtime"),
-                    "track_thumb": coordinator.api.rewrite_thumb_url(track.get("track_thumb")),
-                }
-                for track in tracks
-            ],
-        )
+        trips = None
+        if (
+            msg["index"] == "0"
+            and msg["page_size"] <= RECENT_TRIP_LIMIT
+            and coordinator.recent_trips is not None
+        ):
+            trips = [
+                {k: v for k, v in trip.items() if k != "points"}
+                for trip in coordinator.recent_trips[:msg["page_size"]]
+            ]
+        if trips is None:
+            await coordinator._ensure_session()
+            response = await hass.async_add_executor_job(
+                coordinator.api.get_track_page,
+                coordinator.sn,
+                coordinator.token,
+                msg["index"],
+                msg["page_size"],
+            )
+            trips = [
+                trip_summary(track, coordinator.api.rewrite_thumb_url)
+                for track in _tracks_from_response(response)
+            ]
+        connection.send_result(msg["id"], trips)
     except Exception:
         _LOGGER.exception("Unable to list NIU trips")
         connection.send_error(msg["id"], "api_error", "NIU trip list failed; see HA logs")
@@ -105,39 +145,45 @@ async def ws_track_detail(hass, connection, msg):
         return
     coordinator = entry.runtime_data.coordinator
     try:
-        await coordinator._ensure_session()
-        response = await hass.async_add_executor_job(
-            coordinator.api.get_track_detail,
-            coordinator.sn,
-            msg["track_id"],
-            msg["date"],
-            coordinator.token,
-            msg["track_category"],
-        )
-        data = response.get("data")
-        if not isinstance(data, dict):
-            raise ValueError("Track detail has no data object")
-        items = data.get("trackItems")
-        if not isinstance(items, list):
-            raise ValueError("Track detail has no trackItems")
-        if len(items) > 50000:
-            raise ValueError("Trip has too many GPS points")
-        points = []
-        for item in reversed(items):
-            if not isinstance(item, dict):
-                continue
-            try:
-                lng, lat = float(item["lng"]), float(item["lat"])
-            except (KeyError, TypeError, ValueError):
-                continue
-            if -180 <= lng <= 180 and -90 <= lat <= 90:
-                points.append([lng, lat])
+        key = (msg["track_id"], msg["date"], str(msg["track_category"]))
+        cached = next((trip for trip in coordinator.recent_trips or [] if trip_key(trip) == key), None)
+        if cached is not None:
+            if cached["points"] is None:
+                connection.send_error(msg["id"], "not_ready", "NIU route will retry at the next refresh")
+                return
+            points = cached["points"]
+        else:
+            await coordinator._ensure_session()
+            response = await hass.async_add_executor_job(
+                coordinator.api.get_track_detail,
+                coordinator.sn,
+                msg["track_id"],
+                msg["date"],
+                coordinator.token,
+                msg["track_category"],
+            )
+            points = track_points(response)
         connection.send_result(msg["id"], {"points": points, "count": len(points)})
     except Exception:
         _LOGGER.exception("Unable to fetch NIU trip detail")
         connection.send_error(msg["id"], "api_error", "NIU trip detail failed; see HA logs")
 
 
+@websocket_api.websocket_command(
+    {vol.Required("type"): "niu/map_config", vol.Required("entry_id"): str}
+)
+def ws_map_config(hass, connection, msg):
+    """Return the public client settings required by the AMap web SDK."""
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    if entry is None or entry.domain != DOMAIN:
+        connection.send_error(msg["id"], "not_found", "NIU integration not found")
+        return
+    key = get_conf(entry, CONF_AMAP_KEY, "")
+    security = get_conf(entry, CONF_AMAP_SECURITY, "")
+    connection.send_result(msg["id"], {"key": key, "security": security} if key and security else None)
+
+
 def async_register(hass: HomeAssistant) -> None:
+    websocket_api.async_register_command(hass, ws_map_config)
     websocket_api.async_register_command(hass, ws_tracks)
     websocket_api.async_register_command(hass, ws_track_detail)

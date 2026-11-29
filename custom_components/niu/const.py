@@ -12,6 +12,8 @@ CONF_PASSWORD = "password"
 CONF_SCOOTER_ID = "scooter_id"
 CONF_MONITORED_VARIABLES = "monitored_variables"
 CONF_SCAN_INTERVAL = "scan_interval"
+CONF_AMAP_KEY = "amap_key"
+CONF_AMAP_SECURITY = "amap_security"
 
 DEFAULT_SCOOTER_ID = 0
 DEFAULT_MONITORED_VARIABLES = ["BatteryCharge"]

@@ -58,12 +58,20 @@
       "init": {
         "data": {
           "monitored_variables": "要监控的传感器",
-          "scan_interval": "轮询间隔（秒）"
+          "scan_interval": "轮询间隔（秒）",
+          "amap_key": "高德地图 Web 端 Key",
+          "amap_security": "高德地图安全密钥"
         },
-        "data_description": {},
+        "data_description": {
+          "amap_key": "用于在骑行卡片中加载高德地图。请填写高德开放平台 Web 端（JS API）的 Key。",
+          "amap_security": "填写该 Web 端 Key 对应的安全密钥。使用高德地图时两项都要填写。"
+        },
         "description": "按提示配置小牛电动车。",
         "title": "NIU集成选项"
       }
+    },
+    "error": {
+      "amap_pair_required": "请同时填写高德 Web 端 Key 和安全密钥，或将两项都留空。"
     }
   }
 }

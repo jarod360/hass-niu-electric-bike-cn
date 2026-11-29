@@ -58,12 +58,20 @@
       "init": {
         "data": {
           "monitored_variables": "Sensors to monitor",
-          "scan_interval": "Polling interval (seconds)"
+          "scan_interval": "Polling interval (seconds)",
+          "amap_key": "AMap web Key",
+          "amap_security": "AMap security key"
         },
         "description": "Configure your NIU electric bike.",
         "title": "NIU Integration Options",
-        "data_description": {}
+        "data_description": {
+          "amap_key": "Used to load AMap in the trip card. Enter a Web (JS API) Key from the AMap console.",
+          "amap_security": "Enter the security key paired with this Web Key. Set both values to enable AMap."
+        }
       }
+    },
+    "error": {
+      "amap_pair_required": "Enter both the AMap web Key and security key, or leave both blank."
     }
   }
 }

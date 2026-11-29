@@ -51,17 +51,43 @@
 - 一个账号下的多辆车可分开配置，每辆车使用本车的传感器和行程记录。
 - 轨迹缩略图传感器的状态现在是最近一次行程的开始时间。旧卡片应改用 `state_attr('sensor.你的轨迹缩略图实体', 'track_thumb')` 读取缩略图。该实体也提供 `startTime`、`endTime`（毫秒时间戳）、`distance`（米）、`avespeed`（km/h）、`ridingtime`（秒），以及供地图请求使用的 `entry_id`、`trackId`、`trackCategory`、`date`。原有独立行程传感器可继续使用。
 
-在仪表盘资源中添加 `/niu/niu-track-map.js?v=2.3.0`，类型选择 JavaScript 模块。启用车辆的「最后行程轨迹」传感器，在卡片中填写实际实体 ID 和高德 Web 端配置。`mode: latest` 打开最近一次行程，`mode: history` 打开骑行列表。使用 Browser Mod 时，可分别将以下卡片作为缩略图和「查看更多骑行数据」按钮的弹窗内容。
+### 界面示例
+
+以下截图使用演示行程。点击一条历史记录可从列表切换到高德轨迹详情。
+
+| 骑行记录列表 | 高德轨迹弹窗 |
+| --- | --- |
+| ![骑行记录列表，每页显示五条记录和缩略图](docs/trip-list-demo.jpg) | ![高德轨迹详情，显示路线、起终点和骑行统计](docs/trip-map-demo.jpg) |
+
+### 读取最近 10 条行程
+
+「最后行程缩略图」传感器的 `recent_trips` 属性保存最多 10 条记录，由新到旧排列。每条记录包含上面列出的统计和缩略图，以及云端分页标记 `id` 和 GPS 坐标 `points`。坐标是按骑行顺序排列的 `[经度, 纬度]`，国内接口使用 GCJ-02。`points` 为 `null` 表示尚未同步，空数组表示该记录没有 GPS 线路。
+
+集成按设置的轮询间隔更新最近行程，只补查新增、变动或未同步的轨迹。最近 10 条缓存在 HA 本地，HA 重启后可以重新读取。历史列表每页显示 5 条，查询更早的行程时会向小牛请求数据。Recorder 不保存 `recent_trips` 属性。
+
+```jinja
+{% set trips = state_attr('sensor.你的轨迹缩略图实体', 'recent_trips') or [] %}
+{% for trip in trips %}
+  {{ (trip.startTime / 1000) | timestamp_local if trip.startTime else '—' }}
+  · {{ trip.distance }} m · {{ trip.avespeed }} km/h
+{% endfor %}
+```
+
+### 配置高德地图卡片
+
+1. 在[高德开放平台](https://console.amap.com/dev/key/app)创建应用，添加服务平台为「Web 端（JS API）」的 Key，复制 Key 和对应的安全密钥。[高德安全密钥使用说明](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)
+2. 在 HA 的「设置 → 仪表盘 → 资源」添加 `/niu/niu-track-map.js?v=2.4.0`，类型选择 JavaScript 模块。已有资源的用户可更新版本参数后刷新仪表盘。
+3. 在「设置 → 设备与服务 → 小牛电动车 → 选项」填写「高德地图 Web 端 Key」和「高德地图安全密钥」，并启用「最后行程缩略图」。到「开发者工具 → 状态」查看车辆对应的实体 ID，填入以下卡片配置。
 
 ```yaml
 type: custom:niu-track-map
 entity: sensor.你的轨迹缩略图实体
 mode: latest
-key: 你的高德_Web_端_Key
-security: 你的高德安全密钥
 ```
 
-高德配置由仪表盘的浏览器读取。请在高德控制台按部署环境设置使用范围。地图依赖小牛云端提供的 GPS 点，云端缺少线路时仍可看到可用的统计数据。
+`mode: latest` 显示最近一次行程，`mode: history` 显示骑行列表。可以把卡片直接添加到仪表盘，也可以在 Browser Mod 的 `browser_mod.popup` 中把同一段配置放进 `data.content`。手机上想用居中弹窗，可设置 `initial_style: classic` 和 `adaptive: false`。使用多个车辆时，为各卡片指定它对应的缩略图实体。
+
+卡片按车辆从小牛集成读取高德配置。旧卡片在集成选项保存成功后，可以删掉原有的 `key` 和 `security` 字段。请用自己的 Key，并在高德控制台设置适合部署环境的使用范围。即使还没配置高德，主题也可以读取 `recent_trips` 里的统计和坐标。
 
 ## 上游和许可
 
