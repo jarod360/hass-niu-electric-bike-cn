@@ -58,14 +58,12 @@
       "init": {
         "title": "NIU electric bike options",
         "menu_options": {
-          "account": "Change NIU account and password",
-          "settings": "AMap, sensors and polling"
+          "account": "Reconfigure NIU account and monitoring",
+          "settings": "AMap settings"
         }
       },
       "settings": {
         "data": {
-          "monitored_variables": "要监控的传感器",
-          "scan_interval": "轮询间隔（秒）",
           "amap_key": "AMap web Key",
           "amap_security": "AMap security key"
         },
@@ -73,14 +71,18 @@
           "amap_key": "Used to load AMap in the trip card. Enter a Web (JS API) Key from the AMap console.",
           "amap_security": "Enter the security key paired with this Web Key. Set both values to enable AMap."
         },
-        "description": "Configure your NIU electric bike.",
-        "title": "NIU集成选项"
+        "title": "AMap settings"
       },
       "account": {
-        "title": "Change your NIU account",
+        "title": "Reconfigure NIU account and monitoring",
         "data": {
           "username": "Username / email",
-          "password": "Password"
+          "password": "Password",
+          "monitored_variables": "要监控的传感器",
+          "scan_interval": "轮询间隔（秒）"
+        },
+        "data_description": {
+          "password": "Leave blank to keep the current password."
         }
       }
     },
@@ -93,7 +95,7 @@
       "invalid_sensors": "The selected sensors are invalid."
     },
     "abort": {
-      "account_updated": "NIU account updated."
+      "account_updated": "NIU account and monitoring settings saved."
     }
   }
 }

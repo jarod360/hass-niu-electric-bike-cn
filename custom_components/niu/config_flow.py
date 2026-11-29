@@ -279,6 +279,13 @@ class NiuConfigFlow(ConfigFlow, domain=DOMAIN):
                             user_input.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
                         ),
                     },
+                    options={
+                        **config_entry.options,
+                        CONF_MONITORED_VARIABLES: monitored_variables,
+                        CONF_SCAN_INTERVAL: int(
+                            user_input.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+                        ),
+                    },
                     reason="reconfigure_successful",
                 )
 
@@ -319,89 +326,84 @@ class NiuOptionsFlowHandler(OptionsFlow):
         return self.async_show_menu(step_id="init", menu_options=["account", "settings"])
 
     async def async_step_account(self, user_input=None) -> ConfigFlowResult:
-        """Update credentials for the existing vehicle."""
+        """Update account and vehicle monitoring settings."""
         entry = self.config_entry
+        username = entry.data[CONF_USERNAME]
+        monitored_variables = get_conf(entry, CONF_MONITORED_VARIABLES, DEFAULT_MONITORED_VARIABLES)
+        interval = get_conf(entry, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
         errors: dict[str, str] = {}
         if user_input is not None:
-            data = {**entry.data, **user_input}
-            bound_sn = (entry.unique_id or "").removeprefix("niu_scooter_")
-            try:
-                await validate_input(self.hass, data, bound_sn or None)
-            except InvalidAuth:
-                errors["base"] = "invalid_auth"
-            except CannotConnect:
-                errors["base"] = "cannot_connect"
-            except VehicleNotFound:
-                errors["base"] = "vehicle_not_found"
+            username = user_input[CONF_USERNAME].strip()
+            password = user_input.get(CONF_PASSWORD) or entry.data[CONF_PASSWORD]
+            monitored_variables = user_input.get(CONF_MONITORED_VARIABLES, monitored_variables)
+            interval = int(user_input.get(CONF_SCAN_INTERVAL, interval))
+            data = {**entry.data, CONF_USERNAME: username, CONF_PASSWORD: password}
+            error = _validate_sensors(monitored_variables)
+            if error:
+                errors["base"] = error
             else:
-                self.hass.config_entries.async_update_entry(entry, data=data)
-                return self.async_abort(reason="account_updated")
+                try:
+                    if username != entry.data[CONF_USERNAME] or password != entry.data[CONF_PASSWORD]:
+                        bound_sn = (entry.unique_id or "").removeprefix("niu_scooter_")
+                        await validate_input(self.hass, data, bound_sn or None)
+                except InvalidAuth:
+                    errors["base"] = "invalid_auth"
+                except CannotConnect:
+                    errors["base"] = "cannot_connect"
+                except VehicleNotFound:
+                    errors["base"] = "vehicle_not_found"
+                else:
+                    self.hass.config_entries.async_update_entry(
+                        entry,
+                        data=data,
+                        options={
+                            **entry.options,
+                            CONF_MONITORED_VARIABLES: monitored_variables,
+                            CONF_SCAN_INTERVAL: interval,
+                        },
+                    )
+                    return self.async_abort(reason="account_updated")
 
         return self.async_show_form(
             step_id="account",
             data_schema=vol.Schema({
-                vol.Required(CONF_USERNAME, default=entry.data[CONF_USERNAME]): str,
-                vol.Required(CONF_PASSWORD): selector.TextSelector(
+                vol.Required(CONF_USERNAME, default=username): str,
+                vol.Optional(CONF_PASSWORD): selector.TextSelector(
                     selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
                 ),
+                vol.Optional(CONF_MONITORED_VARIABLES, default=monitored_variables): _sensors_selector(),
+                vol.Optional(CONF_SCAN_INTERVAL, default=interval): _interval_selector(),
             }),
             errors=errors,
         )
 
     async def async_step_settings(self, user_input=None) -> ConfigFlowResult:
-        """Update map, sensors and polling settings."""
+        """Update the AMap credentials."""
         errors: dict[str, str] = {}
-
         if user_input is not None:
-            monitored_variables = user_input.get(CONF_MONITORED_VARIABLES, [])
-            error = _validate_sensors(monitored_variables)
             amap_key = user_input.get(CONF_AMAP_KEY, "").strip()
             amap_security = user_input.get(CONF_AMAP_SECURITY, "").strip()
             if bool(amap_key) != bool(amap_security):
                 errors["base"] = "amap_pair_required"
-            elif error:
-                errors["base"] = error
-            elif not errors:
+            else:
                 return self.async_create_entry(
                     title="",
                     data={
                         **self.config_entry.options,
                         CONF_AMAP_KEY: amap_key,
                         CONF_AMAP_SECURITY: amap_security,
-                        CONF_MONITORED_VARIABLES: monitored_variables,
-                        CONF_SCAN_INTERVAL: int(
-                            user_input.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
-                        ),
                     },
                 )
 
-        # 默认值走 get_conf：原版只读 data，导致改过一次 options 后
-        # 表单里显示的还是最初的值。
-        data_schema = vol.Schema(
-            {
+        return self.async_show_form(
+            step_id="settings",
+            data_schema=vol.Schema({
                 vol.Optional(CONF_AMAP_KEY, default=get_conf(self.config_entry, CONF_AMAP_KEY, "")): str,
                 vol.Optional(
                     CONF_AMAP_SECURITY, default=get_conf(self.config_entry, CONF_AMAP_SECURITY, "")
                 ): selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
-                vol.Optional(
-                    CONF_MONITORED_VARIABLES,
-                    default=get_conf(
-                        self.config_entry,
-                        CONF_MONITORED_VARIABLES,
-                        DEFAULT_MONITORED_VARIABLES,
-                    ),
-                ): _sensors_selector(),
-                vol.Optional(
-                    CONF_SCAN_INTERVAL,
-                    default=get_conf(
-                        self.config_entry, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
-                    ),
-                ): _interval_selector(),
-            }
-        )
-
-        return self.async_show_form(
-            step_id="settings", data_schema=data_schema, errors=errors
+            }),
+            errors=errors,
         )
 
 
