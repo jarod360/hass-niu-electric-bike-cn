@@ -416,6 +416,9 @@ class NiuSensor(SensorEntity):
         if self.coordinator.data is None:
             return None
 
+        if self._sensor_type == SENSOR_TYPE_TRACK and self._id_name == "track_thumb":
+            return self.coordinator.get_track_data("startTime")
+
         raw_value = self.coordinator.get_data_by_type(self._sensor_type, self._id_name)
 
         if self._sensor_type == SENSOR_TYPE_POS and self._id_name in ("lng", "lat"):
@@ -436,6 +439,8 @@ class NiuSensor(SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return entity specific state attributes."""
+        if self._sensor_type == SENSOR_TYPE_TRACK and self._id_name == "track_thumb":
+            return self.coordinator.track_attributes()
         if self._sensor_type == SENSOR_TYPE_TIRE:
             return self.coordinator.tire_attributes(self._id_name)
         if not (self._sensor_type == SENSOR_TYPE_MOTO and self._id_name == "isConnected"):

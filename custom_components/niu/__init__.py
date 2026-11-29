@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
+from pathlib import Path
 
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
@@ -12,7 +14,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .const import DOMAIN, VEHICLE_TITLE
+from .const import VEHICLE_TITLE
 from .coordinator import NiuDataCoordinator
 from .track_ws import async_register as register_track_ws
 
@@ -30,12 +32,19 @@ class RuntimeData:
     coordinator: DataUpdateCoordinator
 
 
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Register shared views before vehicle entries are loaded."""
+    await hass.http.async_register_static_paths([
+        StaticPathConfig(
+            "/niu/niu-track-map.js", str(Path(__file__).parent / "www" / "niu-track-map.js"), False
+        )
+    ])
+    register_track_ws(hass)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, config_entry: MyConfigEntry) -> bool:
     """Set up NIU integration from a config entry."""
-
-    if not hass.data.setdefault(DOMAIN, {}).get("track_ws_registered"):
-        register_track_ws(hass)
-        hass.data[DOMAIN]["track_ws_registered"] = True
 
     coordinator = NiuDataCoordinator(hass, config_entry)
 

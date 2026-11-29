@@ -199,31 +199,33 @@ class NiuAPI:
         )
 
     def get_track_page(
-        self, sn: str, token: str, index: int = 0, page_size: int = 10
+        self, sn: str, token: str, index: str = "0", page_size: int = 10
     ) -> dict[str, Any]:
         """Fetch a page of cloud trip metadata."""
         return self._request(
             "POST",
-            self.api_base_url + TRACK_LIST_API_URI,
+            self.api_base_url + "/v5/track/list/v3",
             token=token,
-            ua=self._ua_short,
+            ua=self._ua_full,
+            headers={"X-No-Encrypt": "1"},
             json={"index": str(index), "pagesize": page_size, "sn": sn},
         )
 
     def get_track_detail(
-        self, sn: str, track_id: str, track_date: str, token: str
+        self, sn: str, track_id: str, track_date: str, token: str, track_category: int
     ) -> dict[str, Any]:
         """Fetch actual GPS points for a trip, without modifying vehicle state."""
         return self._request(
             "POST",
-            self.api_base_url + "/v5/track/detail",
+            self.api_base_url + "/v5/track/detail/v3",
             token=token,
-            ua=self._ua_short,
+            ua=self._ua_full,
+            headers={"X-No-Encrypt": "1"},
             json={
                 "sn": sn,
                 "trackId": str(track_id),
                 "date": str(track_date),
-                "token": token,
+                "trackCategory": str(track_category),
             },
         )
 

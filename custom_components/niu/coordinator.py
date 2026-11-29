@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import NiuAPI, NiuAuthError, NiuConnectionError
+from .track_ws import _track_date, _tracks_from_response
 from .const import (
     CONF_MONITORED_VARIABLES,
     CONF_PASSWORD,
@@ -181,11 +182,24 @@ class NiuDataCoordinator(DataUpdateCoordinator):
         except (KeyError, TypeError) as err:
             raise NiuConnectionError("车辆列表响应结构异常") from err
 
-        if scooter_id >= len(items):
-            raise NiuConnectionError(
-                f"滑板车 ID {scooter_id} 超出范围（账号下共 {len(items)} 辆）"
+        # Config entries are identified by SN; cloud list order can change when
+        # an account binds, unbinds, or changes its default vehicle.
+        unique_id = self.config_entry.unique_id or ""
+        prefix = "niu_scooter_"
+        bound_sn = unique_id[len(prefix):] if unique_id.startswith(prefix) else None
+        if bound_sn:
+            vehicle = next(
+                (item for item in items if str(item.get("sn_id")) == bound_sn),
+                None,
             )
-        vehicle = items[scooter_id]
+            if vehicle is None:
+                raise NiuConnectionError("已绑定车辆不在当前账号车辆列表中")
+        else:
+            if not isinstance(scooter_id, int) or not 0 <= scooter_id < len(items):
+                raise NiuConnectionError(
+                    f"滑板车 ID {scooter_id} 超出范围（账号下共 {len(items)} 辆）"
+                )
+            vehicle = items[scooter_id]
         self.sn = vehicle["sn_id"]
         vehicle_name = vehicle.get("scooter_name")
         if isinstance(vehicle_name, str) and vehicle_name.strip():
@@ -232,7 +246,7 @@ class NiuDataCoordinator(DataUpdateCoordinator):
 
     async def _update_track_info(self) -> None:
         self._data_track_info = await self.hass.async_add_executor_job(
-            self.api.get_track_info, self.sn, self.token
+            self.api.get_track_page, self.sn, self.token
         )
 
     # ------------------------------------------------------------------
@@ -274,13 +288,32 @@ class NiuDataCoordinator(DataUpdateCoordinator):
             return None
         return self._data_moto_info["data"].get(field)
 
+    @property
+    def latest_track(self) -> dict[str, Any] | None:
+        tracks = _tracks_from_response(self._data_track_info or {})
+        return tracks[0] if tracks else None
+
+    def track_attributes(self) -> dict[str, Any]:
+        latest = self.latest_track
+        if latest is None:
+            return {}
+        return {
+            "entry_id": self.config_entry.entry_id,
+            "trackId": str(latest.get("trackId") or ""),
+            "trackCategory": latest.get("trackCategory"),
+            "date": _track_date(latest),
+            "startTime": latest.get("startTime"),
+            "endTime": latest.get("endTime"),
+            "distance": latest.get("distance"),
+            "avespeed": latest.get("avespeed"),
+            "ridingtime": latest.get("ridingtime"),
+            "track_thumb": self.get_track_data("track_thumb"),
+        }
+
     def get_track_data(self, field: str) -> Any:
-        if not self._data_track_info or "data" not in self._data_track_info:
+        latest = self.latest_track
+        if latest is None:
             return None
-        tracks = self._data_track_info["data"]
-        if not tracks:
-            return None
-        latest = tracks[0]
 
         try:
             if field in ("startTime", "endTime"):

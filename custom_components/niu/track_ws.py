@@ -42,7 +42,7 @@ def _tracks_from_response(response: dict) -> list[dict]:
     {
         vol.Required("type"): "niu/tracks",
         vol.Required("entry_id"): str,
-        vol.Optional("index", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=10000)),
+        vol.Optional("index", default="0"): vol.All(vol.Coerce(str), vol.Match(r"^\d{1,32}$")),
         vol.Optional("page_size", default=10): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),
     }
 )
@@ -68,11 +68,15 @@ async def ws_tracks(hass, connection, msg):
             msg["id"],
             [
                 {
+                    "id": str(track.get("id", "")),
                     "trackId": str(track.get("trackId", "")),
+                    "trackCategory": track.get("trackCategory"),
                     "date": _track_date(track),
                     "startTime": track.get("startTime"),
                     "endTime": track.get("endTime"),
                     "distance": track.get("distance"),
+                    "avespeed": track.get("avespeed"),
+                    "ridingtime": track.get("ridingtime"),
                     "track_thumb": coordinator.api.rewrite_thumb_url(track.get("track_thumb")),
                 }
                 for track in tracks
@@ -89,6 +93,7 @@ async def ws_tracks(hass, connection, msg):
         vol.Required("entry_id"): str,
         vol.Required("track_id"): str,
         vol.Required("date"): vol.Match(r"^\d{8}$"),
+        vol.Required("track_category"): vol.All(vol.Coerce(int), vol.In([1, 2, 3])),
     }
 )
 @websocket_api.async_response
@@ -107,6 +112,7 @@ async def ws_track_detail(hass, connection, msg):
             msg["track_id"],
             msg["date"],
             coordinator.token,
+            msg["track_category"],
         )
         data = response.get("data")
         if not isinstance(data, dict):
