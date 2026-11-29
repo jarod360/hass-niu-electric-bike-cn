@@ -198,6 +198,23 @@ class NiuAPI:
             json={"index": "0", "pagesize": 10, "sn": sn},
         )
 
+    def get_track_detail(
+        self, sn: str, track_id: str, track_date: str, token: str
+    ) -> dict[str, Any]:
+        """Fetch actual GPS points for a trip, without modifying vehicle state."""
+        return self._request(
+            "POST",
+            self.api_base_url + "/v5/track/detail",
+            token=token,
+            ua=self._ua_short,
+            json={
+                "sn": sn,
+                "trackId": str(track_id),
+                "date": str(track_date),
+                "token": token,
+            },
+        )
+
     def rewrite_thumb_url(self, url: str | None) -> str | None:
         if not url:
             return url
