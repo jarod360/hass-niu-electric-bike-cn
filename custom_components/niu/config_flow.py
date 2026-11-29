@@ -91,7 +91,9 @@ def _validate_sensors(monitored_variables: list[str]) -> str | None:
     return None
 
 
-async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]:
+async def validate_input(
+    hass: HomeAssistant, data: dict[str, Any], bound_sn: str | None = None
+) -> dict[str, Any]:
     """Validate the user input allows us to connect."""
     api = NiuAPI(
         data[CONF_USERNAME],
@@ -109,6 +111,13 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
 
         items = vehicles["data"]["items"]
         scooter_id = data.get(CONF_SCOOTER_ID, DEFAULT_SCOOTER_ID)
+        if bound_sn:
+            scooter_id = next(
+                (index for index, item in enumerate(items) if str(item.get("sn_id")) == bound_sn),
+                -1,
+            )
+            if scooter_id == -1:
+                raise VehicleNotFound
         if not 0 <= scooter_id < len(items):
             raise NiuConnectionError(
                 f"电动车序号 {scooter_id} 超出范围（账号下共 {len(items)} 辆）"
@@ -128,6 +137,8 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
             "sn_id": items[scooter_id]["sn_id"],
         }
 
+    except VehicleNotFound:
+        raise
     except NiuAuthError as err:
         raise InvalidAuth from err
     except NiuConnectionError as err:
@@ -303,8 +314,42 @@ class NiuOptionsFlowHandler(OptionsFlow):
     先是告警，在更新的 HA 上会直接抛 AttributeError。
     """
 
-    async def async_step_init(self, user_input=None):
-        """Handle options flow."""
+    async def async_step_init(self, user_input=None) -> ConfigFlowResult:
+        """Choose which settings to change."""
+        return self.async_show_menu(step_id="init", menu_options=["account", "settings"])
+
+    async def async_step_account(self, user_input=None) -> ConfigFlowResult:
+        """Update credentials for the existing vehicle."""
+        entry = self.config_entry
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {**entry.data, **user_input}
+            bound_sn = (entry.unique_id or "").removeprefix("niu_scooter_")
+            try:
+                await validate_input(self.hass, data, bound_sn or None)
+            except InvalidAuth:
+                errors["base"] = "invalid_auth"
+            except CannotConnect:
+                errors["base"] = "cannot_connect"
+            except VehicleNotFound:
+                errors["base"] = "vehicle_not_found"
+            else:
+                self.hass.config_entries.async_update_entry(entry, data=data)
+                return self.async_abort(reason="account_updated")
+
+        return self.async_show_form(
+            step_id="account",
+            data_schema=vol.Schema({
+                vol.Required(CONF_USERNAME, default=entry.data[CONF_USERNAME]): str,
+                vol.Required(CONF_PASSWORD): selector.TextSelector(
+                    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                ),
+            }),
+            errors=errors,
+        )
+
+    async def async_step_settings(self, user_input=None) -> ConfigFlowResult:
+        """Update map, sensors and polling settings."""
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -356,7 +401,7 @@ class NiuOptionsFlowHandler(OptionsFlow):
         )
 
         return self.async_show_form(
-            step_id="init", data_schema=data_schema, errors=errors
+            step_id="settings", data_schema=data_schema, errors=errors
         )
 
 
@@ -366,3 +411,7 @@ class CannotConnect(HomeAssistantError):
 
 class InvalidAuth(HomeAssistantError):
     """Error to indicate there is invalid auth."""
+
+
+class VehicleNotFound(HomeAssistantError):
+    """The configured vehicle is not in the account."""

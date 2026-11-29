@@ -56,6 +56,13 @@
   "options": {
     "step": {
       "init": {
+        "title": "小牛电动车选项",
+        "menu_options": {
+          "account": "重新配置小牛账号和密码",
+          "settings": "高德地图、传感器和轮询"
+        }
+      },
+      "settings": {
         "data": {
           "monitored_variables": "要监控的传感器",
           "scan_interval": "轮询间隔（秒）",
@@ -68,10 +75,25 @@
         },
         "description": "按提示配置小牛电动车。",
         "title": "NIU集成选项"
+      },
+      "account": {
+        "title": "重新配置小牛账号",
+        "data": {
+          "username": "用户名／邮箱",
+          "password": "密码"
+        }
       }
     },
     "error": {
-      "amap_pair_required": "请同时填写高德 Web 端 Key 和安全密钥，或将两项都留空。"
+      "amap_pair_required": "请同时填写高德 Web 端 Key 和安全密钥，或将两项都留空。",
+      "cannot_connect": "无法连接小牛服务。",
+      "invalid_auth": "小牛账号或密码无效。",
+      "vehicle_not_found": "该账号下找不到当前绑定的车辆。",
+      "no_sensors_selected": "请至少选择一个传感器。",
+      "invalid_sensors": "选择的传感器无效。"
+    },
+    "abort": {
+      "account_updated": "小牛账号已更新。"
     }
   }
 }

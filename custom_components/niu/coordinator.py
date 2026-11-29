@@ -45,6 +45,7 @@ from .track_ws import (
     _track_date,
     _tracks_from_response,
     track_points,
+    trip_average_speed,
     trip_key,
     trip_summary,
 )
@@ -274,7 +275,14 @@ class NiuDataCoordinator(DataUpdateCoordinator):
         saved = await self._trip_store.async_load()
         if saved and isinstance(saved.get("trips"), list):
             self._trip_cache_sn = saved.get("sn")
-            self.recent_trips = saved["trips"][:RECENT_TRIP_LIMIT]
+            self.recent_trips = []
+            for trip in saved["trips"][:RECENT_TRIP_LIMIT]:
+                trip = {**trip, "avespeed": trip_average_speed(trip)}
+                if not saved.get("start_to_end") and trip.get("points"):
+                    # Older versions reversed the cloud's order unconditionally.
+                    trip["points"] = trip["points"][::-1]
+                    trip["points_pending"] = True
+                self.recent_trips.append(trip)
 
     async def _update_recent_trips(self, tracks: list[dict]) -> None:
         """Fetch details only for new, changed or incomplete recent trips."""
@@ -307,7 +315,7 @@ class NiuDataCoordinator(DataUpdateCoordinator):
         if recent != self.recent_trips:
             self.recent_trips = recent
             self._trip_store.async_delay_save(
-                lambda: {"sn": self._trip_cache_sn, "trips": self.recent_trips}, 1
+                lambda: {"sn": self._trip_cache_sn, "trips": self.recent_trips, "start_to_end": True}, 1
             )
 
     # ------------------------------------------------------------------
@@ -367,7 +375,7 @@ class NiuDataCoordinator(DataUpdateCoordinator):
             "startTime": latest.get("startTime"),
             "endTime": latest.get("endTime"),
             "distance": latest.get("distance"),
-            "avespeed": latest.get("avespeed"),
+            "avespeed": self.get_track_data("avespeed"),
             "ridingtime": latest.get("ridingtime"),
             "track_thumb": self.get_track_data("track_thumb"),
         }
@@ -382,6 +390,8 @@ class NiuDataCoordinator(DataUpdateCoordinator):
                 return datetime.fromtimestamp(latest[field] / 1000).strftime(
                     "%Y-%m-%d %H:%M:%S"
                 )
+            if field == "avespeed":
+                return trip_average_speed(latest)
             if field == "ridingtime":
                 return strftime("%H:%M:%S", gmtime(latest[field]))
             if field == "track_thumb":

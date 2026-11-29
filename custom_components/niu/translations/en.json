@@ -56,6 +56,13 @@
   "options": {
     "step": {
       "init": {
+        "title": "NIU electric bike options",
+        "menu_options": {
+          "account": "Change NIU account and password",
+          "settings": "AMap, sensors and polling"
+        }
+      },
+      "settings": {
         "data": {
           "monitored_variables": "Sensors to monitor",
           "scan_interval": "Polling interval (seconds)",
@@ -68,10 +75,25 @@
           "amap_key": "Used to load AMap in the trip card. Enter a Web (JS API) Key from the AMap console.",
           "amap_security": "Enter the security key paired with this Web Key. Set both values to enable AMap."
         }
+      },
+      "account": {
+        "title": "Change your NIU account",
+        "data": {
+          "username": "Username / email",
+          "password": "Password"
+        }
       }
     },
     "error": {
-      "amap_pair_required": "Enter both the AMap web Key and security key, or leave both blank."
+      "amap_pair_required": "Enter both the AMap web Key and security key, or leave both blank.",
+      "cannot_connect": "Could not connect to NIU.",
+      "invalid_auth": "Invalid NIU account or password.",
+      "vehicle_not_found": "The configured vehicle is not in this account.",
+      "no_sensors_selected": "Select at least one sensor.",
+      "invalid_sensors": "The selected sensors are invalid."
+    },
+    "abort": {
+      "account_updated": "NIU account updated."
     }
   }
 }

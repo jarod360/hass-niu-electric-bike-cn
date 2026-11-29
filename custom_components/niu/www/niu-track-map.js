@@ -2,6 +2,11 @@
 (() => {
   const PAGE_SIZE = 5;
   const CLOUD_PAGE_SIZE = 10;
+  const formatDistance = value => {
+    const distance = Number(value);
+    if (value == null || value === "" || !Number.isFinite(distance) || distance < 0) return "—";
+    return distance < 1000 ? `${distance} m` : `${(distance / 1000).toFixed(2)} km`;
+  };
   const loadAMap = (key, security) => {
     window._AMapSecurityConfig = { securityJsCode: security };
     if (window.AMap) return Promise.resolve(window.AMap);
@@ -133,11 +138,8 @@
           </div>
           <div id="status" role="status">正在读取行程…</div>
         </ha-card>`;
-      // Let AMap handle gestures before they reach the enclosing dialog.
-      const map = this._element("map");
-      for (const event of ["touchstart", "touchmove", "touchend", "touchcancel", "wheel"]) {
-        map.addEventListener(event, input => input.stopPropagation(), {passive:true});
-      }
+      // CSS blocks page panning; touch events must reach AMap document listeners.
+      this._element("map").addEventListener("wheel", event => event.stopPropagation(), {passive:true});
       this._element("prev").onclick = () => this._list(Math.max(0, this._page - 1));
       this._element("next").onclick = () => this._list(this._page + 1);
       this._element("back").onclick = () => {
@@ -168,7 +170,7 @@
       if (!this.isConnected || request !== this._request) return false;
       if (!this._map) {
         this._AMap = AMap;
-        this._map = new AMap.Map(this._element("map"), {viewMode:"2D", zoom:15, center});
+        this._map = new AMap.Map(this._element("map"), {viewMode:"2D", zoom:15, center, jogEnable:false});
         // AMap injects global styles; HA cards need them inside their shadow root.
         for (const style of document.querySelectorAll("style")) {
           if (style.textContent.includes(".amap-")) {
@@ -196,7 +198,7 @@
       const facts = [
         ["time", "开始时间", this._time(track?.startTime)],
         ["time", "结束时间", this._time(track?.endTime)],
-        ["distance", "行驶距离", measure(track?.distance, "m")],
+        ["distance", "行驶距离", formatDistance(track?.distance)],
         ["speed", "平均速度", measure(track?.avespeed, "km/h")],
         ["duration", "骑行时长", elapsed]
       ];
@@ -271,7 +273,7 @@
           const time = document.createElement("strong");
           const distance = document.createElement("small");
           time.textContent = dt;
-          distance.textContent = t.distance == null ? "—" : `${t.distance} m`;
+          distance.textContent = formatDistance(t.distance);
           label.append(time, distance);
           opt.appendChild(label);
           select.appendChild(opt);

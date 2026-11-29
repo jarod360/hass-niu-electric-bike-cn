@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import logging
+from math import isfinite
 
 import voluptuous as vol
 
@@ -41,6 +42,25 @@ def _tracks_from_response(response: dict) -> list[dict]:
 RECENT_TRIP_LIMIT = 10
 
 
+def trip_average_speed(track: dict) -> float | None:
+    """Use the reported km/h when available, or calculate it from metres and seconds."""
+    try:
+        reported = float(track.get("avespeed"))
+        if isfinite(reported) and reported > 0:
+            return reported
+    except (TypeError, ValueError, OverflowError):
+        pass
+
+    try:
+        distance = float(track.get("distance"))
+        duration = float(track.get("ridingtime"))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if isfinite(distance) and isfinite(duration) and distance >= 0 and duration > 0:
+        return round(distance / duration * 3.6, 2)
+    return None
+
+
 def trip_summary(track: dict, rewrite_thumb_url) -> dict:
     """Build the shared trip schema used by the sensor and dashboard."""
     return {
@@ -51,7 +71,7 @@ def trip_summary(track: dict, rewrite_thumb_url) -> dict:
         "startTime": track.get("startTime"),
         "endTime": track.get("endTime"),
         "distance": track.get("distance"),
-        "avespeed": track.get("avespeed"),
+        "avespeed": trip_average_speed(track),
         "ridingtime": track.get("ridingtime"),
         "track_thumb": rewrite_thumb_url(track.get("track_thumb")),
     }
@@ -69,16 +89,38 @@ def track_points(response: dict) -> list[list[float]]:
     if not isinstance(items, list) or len(items) > 50000:
         raise ValueError("Invalid NIU trackItems")
     points = []
-    for item in reversed(items):
-        if not isinstance(item, dict):
-            continue
-        try:
-            lng, lat = float(item["lng"]), float(item["lat"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if -180 <= lng <= 180 and -90 <= lat <= 90:
-            points.append([lng, lat])
+    for item in items:
+        point = _track_coordinate(item)
+        if point is not None:
+            points.append(point)
+
+    if len(points) > 1:
+        start = _track_coordinate(data.get("startPoint"))
+        end = _track_coordinate(data.get("lastPoint"))
+        first, last = points[0], points[-1]
+        if _endpoint_distance(first, start) + _endpoint_distance(last, end) > (
+            _endpoint_distance(last, start) + _endpoint_distance(first, end)
+        ):
+            points.reverse()
     return points
+
+
+def _track_coordinate(item: object) -> list[float] | None:
+    if not isinstance(item, dict):
+        return None
+    try:
+        lng, lat = float(item["lng"]), float(item["lat"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if -180 <= lng <= 180 and -90 <= lat <= 90:
+        return [lng, lat]
+    return None
+
+
+def _endpoint_distance(point: list[float], endpoint: list[float] | None) -> float:
+    if endpoint is None:
+        return 0.0
+    return (point[0] - endpoint[0]) ** 2 + (point[1] - endpoint[1]) ** 2
 
 
 @websocket_api.websocket_command(

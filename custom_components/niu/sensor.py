@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
     AVAILABLE_SENSORS,
@@ -311,7 +312,7 @@ async def async_setup_entry(
         config_entry, CONF_MONITORED_VARIABLES, DEFAULT_MONITORED_VARIABLES
     )
 
-    entities = []
+    entities = [NiuRideHistorySensor(coordinator, config_entry)]
     for sensor in monitored_variables:
         if sensor not in SENSOR_TYPES:
             _LOGGER.warning("忽略未知传感器: %s", sensor)
@@ -333,6 +334,43 @@ async def async_setup_entry(
         )
 
     async_add_entities(entities)
+
+
+def _device_info(coordinator: NiuDataCoordinator, config_entry: ConfigEntry) -> DeviceInfo:
+    scooter_id = config_entry.data.get(CONF_SCOOTER_ID, DEFAULT_SCOOTER_ID)
+    return DeviceInfo(
+        identifiers={(DOMAIN, f"niu_scooter_{scooter_id}_{coordinator.sn}")},
+        name=coordinator.vehicle_name or f"小牛电动车 {scooter_id}",
+        manufacturer="NIU",
+        model="电动车",
+        configuration_url=ACCOUNT_BASE_URL,
+    )
+
+
+class NiuRideHistorySensor(CoordinatorEntity[NiuDataCoordinator], SensorEntity):
+    """Expose the per-vehicle trip cache to dashboards and templates."""
+
+    _attr_has_entity_name = True
+    _attr_name = "骑行记录"
+    _attr_icon = "mdi:map-marker-path"
+    _unrecorded_attributes = frozenset({"recent_trips"})
+
+    def __init__(self, coordinator: NiuDataCoordinator, config_entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"niu_{config_entry.entry_id}_ride_history"
+        self._attr_device_info = _device_info(coordinator, config_entry)
+
+    @property
+    def native_value(self) -> int | None:
+        trips = self.coordinator.recent_trips
+        return len(trips) if trips is not None else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return self.coordinator.track_attributes() or {
+            "entry_id": self.coordinator.config_entry.entry_id,
+            "recent_trips": [],
+        }
 
 
 class NiuSensor(SensorEntity):
@@ -373,13 +411,7 @@ class NiuSensor(SensorEntity):
         self._attr_has_entity_name = True
         self._attr_name = SENSOR_NAMES_ZH[sensor_name]
 
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"niu_scooter_{scooter_id}_{coordinator.sn}")},
-            name=coordinator.vehicle_name or f"小牛电动车 {scooter_id}",
-            manufacturer="NIU",
-            model="电动车",
-            configuration_url=ACCOUNT_BASE_URL,
-        )
+        self._attr_device_info = _device_info(coordinator, config_entry)
 
     @property
     def unit_of_measurement(self) -> str | None:
