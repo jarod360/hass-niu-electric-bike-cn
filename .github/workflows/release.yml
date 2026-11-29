@@ -1,0 +1,63 @@
+name: Publish integration release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - custom_components/niu/manifest.json
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-niu-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check integration and read version
+        id: integration
+        run: |
+          python3 -m compileall -q custom_components/niu
+          node --check custom_components/niu/www/niu-track-map.js
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          manifest = Path("custom_components/niu/manifest.json")
+          version = json.loads(manifest.read_text(encoding="utf-8"))["version"]
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+              raise SystemExit(f"Expected a stable release version, got {version!r}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"tag=v{version}", file=output)
+          PY
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.integration.outputs.tag }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG is already published."
+            exit 0
+          fi
+
+          if tagged_commit=$(git rev-parse --quiet --verify "refs/tags/$RELEASE_TAG^{commit}"); then
+            if [[ "$tagged_commit" != "$GITHUB_SHA" ]]; then
+              echo "Tag $RELEASE_TAG points to $tagged_commit, expected $GITHUB_SHA."
+              exit 1
+            fi
+          fi
+
+          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" \
+            --title "$RELEASE_TAG" --generate-notes --latest

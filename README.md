@@ -27,7 +27,7 @@
 
 ## 可用数据
 
-集成提供 30 个可选车辆传感器。经 Marketplace 安装时，HA 会另有一个「小牛电动车」更新实体，用于检查和安装新版本。
+每辆车共有 31 个传感器可用：30 个可选车辆传感器，以及自动创建的「骑行记录」传感器。经 Marketplace 安装时，HA 会另有一个「小牛电动车」更新实体，用于检查和安装新版本。
 
 | 分类 | 可选传感器 |
 | --- | --- |
@@ -59,9 +59,19 @@
 | --- | --- |
 | ![骑行记录列表，每页显示五条记录和缩略图](docs/trip-list-demo.jpg) | ![高德轨迹详情，显示路线、起终点和骑行统计](docs/trip-map-demo.jpg) |
 
-### 读取最近 10 条行程
+### 骑行记录传感器
 
-每辆车自动创建一个「骑行记录」传感器，状态是已缓存的条数，`recent_trips` 属性保存最多 10 条记录，由新到旧排列。每条记录包含上面列出的统计和缩略图，以及云端分页标记 `id` 和 GPS 坐标 `points`。坐标是按骑行顺序排列的 `[经度, 纬度]`，国内接口使用 GCJ-02。`points` 为 `null` 表示尚未同步，空数组表示该记录没有 GPS 线路。
+打开「设置 → 设备与服务 → 小牛电动车 → 对应车辆 → 实体」，找到「骑行记录」。在「开发者工具 → 状态」中选中该实体，可复制实际实体 ID 并查看属性。状态值是已缓存的条数，`recent_trips` 属性保存最多 10 条行程，最新一条排在最前面。
+
+| 每条记录的属性 | 含义 |
+| --- | --- |
+| `startTime`、`endTime` | 开始与结束时间，Unix 毫秒时间戳 |
+| `ridingtime` | 骑行时长，秒 |
+| `distance` | 行驶距离，米。地图卡片满 1 公里时显示公里 |
+| `avespeed` | 平均速度，km/h。小牛云端返回 0 时，有有效距离和时长即可补算 |
+| `track_thumb` | 对应行程的轨迹缩略图地址 |
+| `points` | 从起点到终点的 GPS 点，格式为 `[经度, 纬度]`，使用 GCJ-02。`null` 表示未同步，空数组表示没有 GPS 线路 |
+| `id`、`trackId`、`trackCategory`、`date` | 云端分页和历史行程查询使用的标识 |
 
 集成按设置的轮询间隔更新最近行程，只补查新增、变动或未同步的轨迹。最近 10 条缓存在 HA 本地，HA 重启后可以重新读取。历史列表每页显示 5 条，查询更早的行程时会向小牛请求数据。Recorder 不保存 `recent_trips` 属性。原有「最后行程缩略图」传感器继续提供相同属性。
 
@@ -69,15 +79,17 @@
 {% set trips = state_attr('sensor.你的骑行记录实体', 'recent_trips') or [] %}
 {% for trip in trips %}
   {{ (trip.startTime / 1000) | timestamp_local if trip.startTime else '—' }}
-  · {{ trip.distance }} m · {{ trip.avespeed }} km/h
+  · {{ (trip.endTime / 1000) | timestamp_local if trip.endTime else '—' }}
+  · {{ '%.2f km' | format(trip.distance / 1000) if trip.distance >= 1000 else trip.distance ~ ' m' }}
+  · {{ trip.avespeed }} km/h · {{ trip.ridingtime }} 秒
 {% endfor %}
 ```
 
 ### 配置高德地图卡片
 
 1. 在[高德开放平台](https://console.amap.com/dev/key/app)创建应用，添加服务平台为「Web 端（JS API）」的 Key，复制 Key 和对应的安全密钥。[高德安全密钥使用说明](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)
-2. 在 HA 的「设置 → 仪表盘 → 资源」添加 `/niu/niu-track-map.js?v=2.4.1`，类型选择 JavaScript 模块。已有资源的用户可更新版本参数后刷新仪表盘。
-3. 在「设置 → 设备与服务 → 小牛电动车 → 选项」填写「高德地图 Web 端 Key」和「高德地图安全密钥」，并启用「最后行程缩略图」。到「开发者工具 → 状态」查看车辆对应的实体 ID，填入以下卡片配置。
+2. 在 HA 的「设置 → 仪表盘 → 资源」添加 `/niu/niu-track-map.js?v=2.4.2`，类型选择 JavaScript 模块。已有资源的用户可更新版本参数后刷新仪表盘。
+3. 在「设置 → 设备与服务 → 小牛电动车 → 选项 → 高德地图、传感器和轮询」填写「高德地图 Web 端 Key」和「高德地图安全密钥」。把车辆「骑行记录」的实体 ID 填入下面的卡片配置。
 
 ```yaml
 type: custom:niu-track-map
@@ -88,6 +100,10 @@ mode: latest
 `mode: latest` 显示最近一次行程，`mode: history` 显示骑行列表。可以把卡片直接添加到仪表盘，也可以在 Browser Mod 的 `browser_mod.popup` 中把同一段配置放进 `data.content`。手机上想用居中弹窗，可设置 `initial_style: classic` 和 `adaptive: false`。使用多个车辆时，为各卡片指定它对应的骑行记录实体。
 
 卡片按车辆从小牛集成读取高德配置。旧卡片在集成选项保存成功后，可以删掉原有的 `key` 和 `security` 字段。请用自己的 Key，并在高德控制台设置适合部署环境的使用范围。即使还没配置高德，主题也可以读取 `recent_trips` 里的统计和坐标。
+
+## 发布新版本
+
+将 `custom_components/niu/manifest.json` 中的新版本号合入 `main` 后，GitHub Actions 会检查集成代码，并自动创建对应的 Git 标签和正式 Release。Marketplace 与 HACS 可从 Release 获取更新。发布失败时，可以在 GitHub 的「Actions → Publish integration release」重跑发布流程。
 
 ## 上游和许可
 
