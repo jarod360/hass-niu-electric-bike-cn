@@ -198,6 +198,18 @@ class NiuAPI:
             json={"index": "0", "pagesize": 10, "sn": sn},
         )
 
+    def get_track_page(
+        self, sn: str, token: str, index: int = 0, page_size: int = 10
+    ) -> dict[str, Any]:
+        """Fetch a page of cloud trip metadata."""
+        return self._request(
+            "POST",
+            self.api_base_url + TRACK_LIST_API_URI,
+            token=token,
+            ua=self._ua_short,
+            json={"index": str(index), "pagesize": page_size, "sn": sn},
+        )
+
     def get_track_detail(
         self, sn: str, track_id: str, track_date: str, token: str
     ) -> dict[str, Any]:
