@@ -12,8 +12,9 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .const import VEHICLE_TITLE
+from .const import DOMAIN, VEHICLE_TITLE
 from .coordinator import NiuDataCoordinator
+from .track_ws import async_register as register_track_ws
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,6 +32,10 @@ class RuntimeData:
 
 async def async_setup_entry(hass: HomeAssistant, config_entry: MyConfigEntry) -> bool:
     """Set up NIU integration from a config entry."""
+
+    if not hass.data.setdefault(DOMAIN, {}).get("track_ws_registered"):
+        register_track_ws(hass)
+        hass.data[DOMAIN]["track_ws_registered"] = True
 
     coordinator = NiuDataCoordinator(hass, config_entry)
 
