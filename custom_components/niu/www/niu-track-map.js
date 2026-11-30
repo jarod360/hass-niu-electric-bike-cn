@@ -343,7 +343,8 @@
           marker(path[path.length - 1], "终点", "#e60023")
         ];
         this._map.add([this._line,...this._markers]);
-        this._map.setFitView([this._line],false,[32,32,32,32]);
+        // Endpoint pins and labels extend above the fitted polyline.
+        this._map.setFitView([this._line], false, [64, 32, 32, 32]);
         this._status("");
       } catch(e) {
         if (request !== this._request || !this.isConnected) return;
