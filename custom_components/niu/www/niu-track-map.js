@@ -115,7 +115,7 @@
           #trips { display:grid; gap:8px; width:100%; max-height:clamp(110px,calc(100dvh - 218px),525px); overflow-y:auto; overscroll-behavior:contain; }
           #trips button { display:flex; align-items:center; gap:10px; text-align:left; width:100%; min-height:65px; padding:7px; background:color-mix(in srgb, var(--niu-list) 10%, var(--niu-surface)); border-color:color-mix(in srgb, var(--niu-list) 23%, var(--niu-surface)); }
           #trips button:hover { background:color-mix(in srgb, var(--niu-list) 17%, var(--niu-surface)); }
-          #trips img { width:clamp(60px,20vw,90px); height:49px; object-fit:cover; border-radius:calc(var(--niu-radius) - 4px); flex:none; }
+          #trips img { width:clamp(60px,20vw,90px); height:49px; object-fit:contain; border-radius:calc(var(--niu-radius) - 4px); flex:none; }
           #trips span, #stats dd { min-width:0; overflow-wrap:anywhere; }
           #trips strong { display:block; font-size:13px; }
           #trips .metrics { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
