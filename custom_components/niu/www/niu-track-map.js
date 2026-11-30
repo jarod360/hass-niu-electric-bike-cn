@@ -7,6 +7,13 @@
     if (value == null || value === "" || !Number.isFinite(distance) || distance < 0) return "—";
     return distance < 1000 ? `${distance} m` : `${(distance / 1000).toFixed(2)} km`;
   };
+  const formatSpeed = value => value != null && value !== "" ? `${value} km/h` : "—";
+  const formatDuration = value => {
+    const seconds = Number(value);
+    if (value == null || value === "" || !Number.isFinite(seconds) || seconds < 0) return "—";
+    return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, Math.floor(seconds) % 60]
+      .map(part => String(part).padStart(2, "0")).join(":");
+  };
   const loadAMap = (key, security) => {
     window._AMapSecurityConfig = { securityJsCode: security };
     if (window.AMap) return Promise.resolve(window.AMap);
@@ -110,9 +117,12 @@
           #trips button:hover { background:color-mix(in srgb, var(--niu-list) 17%, var(--niu-surface)); }
           #trips img { width:clamp(60px,20vw,90px); height:49px; object-fit:cover; border-radius:calc(var(--niu-radius) - 4px); flex:none; }
           #trips span, #stats dd { min-width:0; overflow-wrap:anywhere; }
-          #trips strong, #trips small { display:block; }
-          #trips strong { font-size:13px; }
-          #trips small { display:inline-block; color:var(--niu-text); margin-top:4px; padding:1px 7px; border-radius:999px; background:color-mix(in srgb,var(--niu-list) 18%,var(--niu-surface)); }
+          #trips strong { display:block; font-size:13px; }
+          #trips .metrics { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+          #trips small { color:var(--niu-text); padding:1px 6px; border-radius:999px; white-space:nowrap; background:color-mix(in srgb,var(--metric-color) 18%,var(--niu-surface)); }
+          #trips .distance { --metric-color:var(--niu-list); }
+          #trips .speed { --metric-color:var(--niu-speed); }
+          #trips .duration { --metric-color:var(--niu-duration); }
           #back { margin-bottom:8px; }
           #map { height:clamp(190px,38dvh,380px); width:100%; border-radius:var(--niu-radius); overflow:hidden; touch-action:none; overscroll-behavior:contain; }
           #status { font-size:12px; color:var(--niu-muted); margin:8px 0 0; }
@@ -183,24 +193,20 @@
       this._map.clearMap();
       return true;
     }
-    _time(value) {
+    _time(value, timeOnly = false) {
       const time = Number(value);
-      return time > 0 ? new Date(time).toLocaleString("zh-CN", {
-        timeZone: this._hass?.config?.time_zone, hour12:false
-      }) : "—";
+      if (!Number.isFinite(time) || time <= 0) return "—";
+      const date = new Date(time);
+      const options = {timeZone:this._hass?.config?.time_zone, hourCycle:"h23"};
+      return timeOnly ? date.toLocaleTimeString("zh-CN", options) : date.toLocaleString("zh-CN", options);
     }
     _stats(track) {
-      const duration = Number(track?.ridingtime);
-      const elapsed = track?.ridingtime != null && Number.isFinite(duration) && duration >= 0
-        ? [Math.floor(duration / 3600), Math.floor(duration / 60) % 60, Math.floor(duration) % 60]
-            .map(n => String(n).padStart(2, "0")).join(":") : "—";
-      const measure = (value, unit) => value != null && value !== "" ? `${value} ${unit}` : "—";
       const facts = [
         ["time", "开始时间", this._time(track?.startTime)],
         ["time", "结束时间", this._time(track?.endTime)],
         ["distance", "行驶距离", formatDistance(track?.distance)],
-        ["speed", "平均速度", measure(track?.avespeed, "km/h")],
-        ["duration", "骑行时长", elapsed]
+        ["speed", "平均速度", formatSpeed(track?.avespeed)],
+        ["duration", "骑行时长", formatDuration(track?.ridingtime)]
       ];
       const stats = this._element("stats");
       stats.replaceChildren();
@@ -257,7 +263,7 @@
         tracks.forEach(t => {
           const opt=document.createElement("button");
           opt.type="button"; opt.onclick=() => this._detail(t);
-          const dt = `${this._time(t.startTime)} → ${this._time(t.endTime)}`;
+          const dt = `${this._time(t.startTime)} → ${this._time(t.endTime, true)}`;
           if (t.track_thumb) {
             try {
               const url = new URL(t.track_thumb, window.location.href);
@@ -271,10 +277,21 @@
           }
           const label=document.createElement("span");
           const time = document.createElement("strong");
-          const distance = document.createElement("small");
+          const metrics = document.createElement("span");
+          metrics.className = "metrics";
           time.textContent = dt;
-          distance.textContent = formatDistance(t.distance);
-          label.append(time, distance);
+          for (const [metric, title, value] of [
+            ["distance", "行驶距离", formatDistance(t.distance)],
+            ["speed", "平均速度", formatSpeed(t.avespeed)],
+            ["duration", "骑行时长", formatDuration(t.ridingtime)]
+          ]) {
+            const badge = document.createElement("small");
+            badge.className = metric;
+            badge.title = title;
+            badge.textContent = value;
+            metrics.appendChild(badge);
+          }
+          label.append(time, metrics);
           opt.appendChild(label);
           select.appendChild(opt);
         });
@@ -314,9 +331,16 @@
           path, strokeColor:getComputedStyle(this._element("map")).getPropertyValue("--niu-trip-accent").trim() || "#1677ff", strokeWeight:5,
           strokeOpacity:.9, lineJoin:"round", lineCap:"round"
         });
-        this._markers=[
-          new this._AMap.Marker({position:path[0], title:"起点", label:{content:"起点",direction:"top"}}),
-          new this._AMap.Marker({position:path[path.length-1], title:"终点", label:{content:"终点",direction:"top"}})
+        const marker = (position, title, color) => new this._AMap.Marker({
+          position, title, anchor:"bottom-center",
+          label:{content:title, direction:"top"},
+          content:`<svg xmlns="http://www.w3.org/2000/svg" width="22" height="28" viewBox="0 0 22 28" style="display:block" aria-hidden="true">
+            <path d="M11 27C9 23 1 17 1 11a10 10 0 0 1 20 0c0 6-8 12-10 16Z" fill="${color}" stroke="white" stroke-width="2" stroke-linejoin="round"/>
+          </svg>`
+        });
+        this._markers = [
+          marker(path[0], "起点", "#1d1d1d"),
+          marker(path[path.length - 1], "终点", "#e60023")
         ];
         this._map.add([this._line,...this._markers]);
         this._map.setFitView([this._line],false,[32,32,32,32]);
