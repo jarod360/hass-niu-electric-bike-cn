@@ -113,9 +113,18 @@
           button:not(:disabled):hover { background:color-mix(in srgb,var(--niu-accent) 15%,var(--niu-surface)); }
           [hidden] { display:none !important; }
           #trips { display:grid; gap:8px; width:100%; max-height:clamp(110px,calc(100dvh - 218px),525px); overflow-y:auto; overscroll-behavior:contain; }
-          #trips button { display:flex; align-items:center; gap:10px; text-align:left; width:100%; min-height:65px; padding:7px; background:color-mix(in srgb, var(--niu-list) 10%, var(--niu-surface)); border-color:color-mix(in srgb, var(--niu-list) 23%, var(--niu-surface)); }
+          #trips button { display:flex; align-items:center; text-align:left; width:100%; min-height:65px; padding:0; overflow:hidden; background:color-mix(in srgb, var(--niu-list) 10%, var(--niu-surface)); border-color:color-mix(in srgb, var(--niu-list) 23%, var(--niu-surface)); }
           #trips button:hover { background:color-mix(in srgb, var(--niu-list) 17%, var(--niu-surface)); }
-          #trips img { width:clamp(60px,20vw,90px); height:49px; object-fit:contain; border-radius:calc(var(--niu-radius) - 4px); flex:none; }
+          #trips .thumbnail {
+            --thumbnail-size:clamp(64px,21vw,84px);
+            position:relative;
+            align-self:stretch;
+            flex:0 0 var(--thumbnail-size);
+            min-height:var(--thumbnail-size);
+            background:var(--niu-tint);
+          }
+          #trips .thumbnail img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+          #trips button > span { padding:8px 10px; }
           #trips span, #stats dd { min-width:0; overflow-wrap:anywhere; }
           #trips strong { display:block; font-size:13px; }
           #trips .metrics { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
@@ -268,10 +277,13 @@
             try {
               const url = new URL(t.track_thumb, window.location.href);
               if (["https:", "http:"].includes(url.protocol)) {
+                const thumbnail = document.createElement("div");
+                thumbnail.className = "thumbnail";
                 const image = document.createElement("img");
                 image.src=url.href; image.alt="行程缩略图"; image.loading="lazy";
-                image.referrerPolicy="no-referrer"; image.onerror=() => image.remove();
-                opt.appendChild(image);
+                image.referrerPolicy="no-referrer"; image.onerror=() => thumbnail.remove();
+                thumbnail.appendChild(image);
+                opt.appendChild(thumbnail);
               }
             } catch (_) { /* Keep the trip selectable if its thumbnail URL is invalid. */ }
           }
