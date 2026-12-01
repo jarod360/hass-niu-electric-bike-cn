@@ -14,6 +14,10 @@
     return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, Math.floor(seconds) % 60]
       .map(part => String(part).padStart(2, "0")).join(":");
   };
+  const formatPowerConsumption = value => {
+    const percent = Number(value);
+    return Number.isFinite(percent) && percent > 0 ? `${percent}%` : null;
+  };
   const loadAMap = (key, security) => {
     window._AMapSecurityConfig = { securityJsCode: security };
     if (window.AMap) return Promise.resolve(window.AMap);
@@ -101,6 +105,7 @@
             --niu-distance: var(--niu-trip-distance, #168477);
             --niu-speed: var(--niu-trip-speed, #b9693f);
             --niu-duration: var(--niu-trip-duration, #6376a8);
+            --niu-power: var(--niu-trip-power, #73864b);
             --niu-radius: var(--niu-trip-radius, 16px);
             display:block;
             min-width:0;
@@ -113,7 +118,7 @@
           button:not(:disabled):hover { background:color-mix(in srgb,var(--niu-accent) 15%,var(--niu-surface)); }
           [hidden] { display:none !important; }
           #trips { display:grid; gap:8px; width:100%; max-height:clamp(110px,calc(100dvh - 218px),525px); overflow-y:auto; overscroll-behavior:contain; }
-          #trips button { display:flex; align-items:center; text-align:left; width:100%; min-height:65px; padding:0; overflow:hidden; background:color-mix(in srgb, var(--niu-list) 10%, var(--niu-surface)); border-color:color-mix(in srgb, var(--niu-list) 23%, var(--niu-surface)); }
+          #trips button { display:flex; align-items:center; width:100%; min-height:65px; padding:0; overflow:hidden; background:color-mix(in srgb, var(--niu-list) 10%, var(--niu-surface)); border-color:color-mix(in srgb, var(--niu-list) 23%, var(--niu-surface)); }
           #trips button:hover { background:color-mix(in srgb, var(--niu-list) 17%, var(--niu-surface)); }
           #trips .thumbnail {
             --thumbnail-size:clamp(64px,21vw,84px);
@@ -124,14 +129,16 @@
             background:var(--niu-tint);
           }
           #trips .thumbnail img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
-          #trips button > span { padding:8px 10px; }
+          #trips .trip-label { flex:1; min-width:0; text-align:center; padding:8px 6px; }
           #trips span, #stats dd { min-width:0; overflow-wrap:anywhere; }
           #trips strong { display:block; font-size:13px; }
-          #trips .metrics { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+          #trips .metrics { display:flex; flex-wrap:wrap; justify-content:center; gap:4px; margin-top:4px; }
+          #trips .power-row { display:block; margin-top:4px; }
           #trips small { color:var(--niu-text); padding:1px 6px; border-radius:999px; white-space:nowrap; background:color-mix(in srgb,var(--metric-color) 18%,var(--niu-surface)); }
           #trips .distance { --metric-color:var(--niu-list); }
           #trips .speed { --metric-color:var(--niu-speed); }
           #trips .duration { --metric-color:var(--niu-duration); }
+          #trips .power, #stats .power { --metric-color:var(--niu-power); }
           #back { margin-bottom:8px; }
           #map { height:clamp(190px,38dvh,380px); width:100%; border-radius:var(--niu-radius); overflow:hidden; touch-action:none; overscroll-behavior:contain; }
           #status { font-size:12px; color:var(--niu-muted); margin:8px 0 0; }
@@ -140,7 +147,8 @@
           #stats div { --metric-color:var(--niu-list); min-width:0; border-radius:var(--niu-radius); padding:8px 10px; background:color-mix(in srgb,var(--metric-color) 12%,var(--niu-surface)); }
           #stats .distance { --metric-color:var(--niu-distance); }
           #stats .speed { --metric-color:var(--niu-speed); }
-          #stats .duration { --metric-color:var(--niu-duration); grid-column:1 / -1; }
+          #stats .duration { --metric-color:var(--niu-duration); }
+          #stats .duration:last-child { grid-column:1 / -1; }
           #stats dt { color:var(--niu-muted); font-size:12px; }
           #stats dd { margin:3px 0 0; font-weight:600; }
         </style>
@@ -217,6 +225,8 @@
         ["speed", "平均速度", formatSpeed(track?.avespeed)],
         ["duration", "骑行时长", formatDuration(track?.ridingtime)]
       ];
+      const power = formatPowerConsumption(track?.power_consumption);
+      if (power) facts.push(["power", "耗电量", power]);
       const stats = this._element("stats");
       stats.replaceChildren();
       for (const [metric, label, value] of facts) {
@@ -287,7 +297,8 @@
               }
             } catch (_) { /* Keep the trip selectable if its thumbnail URL is invalid. */ }
           }
-          const label=document.createElement("span");
+          const label = document.createElement("span");
+          label.className = "trip-label";
           const time = document.createElement("strong");
           const metrics = document.createElement("span");
           metrics.className = "metrics";
@@ -304,6 +315,16 @@
             metrics.appendChild(badge);
           }
           label.append(time, metrics);
+          const power = formatPowerConsumption(t.power_consumption);
+          if (power) {
+            const row = document.createElement("span");
+            row.className = "power-row";
+            const badge = document.createElement("small");
+            badge.className = "power";
+            badge.textContent = `耗电量 ${power}`;
+            row.appendChild(badge);
+            label.appendChild(row);
+          }
           opt.appendChild(label);
           select.appendChild(opt);
         });

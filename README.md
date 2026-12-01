@@ -67,6 +67,7 @@
 | --- | --- |
 | `startTime`、`endTime` | 开始与结束时间，Unix 毫秒时间戳 |
 | `ridingtime` | 骑行时长，秒 |
+| `power_consumption` | 本次骑行消耗的电量百分比，例如 `3` 表示 3%。`0` 保留在属性中，列表和地图详情仅显示大于 0% 的耗电量 |
 | `distance` | 行驶距离，米。地图卡片满 1 公里时显示公里 |
 | `avespeed` | 平均速度，km/h。小牛云端返回 0 时，有有效距离和时长即可补算 |
 | `track_thumb` | 对应行程的轨迹缩略图地址 |
@@ -88,7 +89,7 @@
 ### 配置高德地图卡片
 
 1. 在[高德开放平台](https://console.amap.com/dev/key/app)创建应用，添加服务平台为「Web 端（JS API）」的 Key，复制 Key 和对应的安全密钥。[高德安全密钥使用说明](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)
-2. 在 HA 的「设置 → 仪表盘 → 资源」添加 `/niu/niu-track-map.js?v=2.4.2`，类型选择 JavaScript 模块。已有资源的用户可更新版本参数后刷新仪表盘。
+2. 在 HA 的「设置 → 仪表盘 → 资源」添加 `/niu/niu-track-map.js?v=2.4.8`，类型选择 JavaScript 模块。已有资源的用户可更新版本参数后刷新仪表盘。
 3. 在「设置 → 设备与服务 → 小牛电动车 → 选项 → 高德地图配置」填写「高德地图 Web 端 Key」和「高德地图安全密钥」。把车辆「骑行记录」的实体 ID 填入下面的卡片配置。
 
 ```yaml

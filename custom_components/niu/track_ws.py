@@ -73,6 +73,7 @@ def trip_summary(track: dict, rewrite_thumb_url) -> dict:
         "distance": track.get("distance"),
         "avespeed": trip_average_speed(track),
         "ridingtime": track.get("ridingtime"),
+        "power_consumption": track.get("power_consumption"),
         "track_thumb": rewrite_thumb_url(track.get("track_thumb")),
     }
 

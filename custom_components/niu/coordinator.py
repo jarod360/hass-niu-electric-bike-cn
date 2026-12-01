@@ -377,6 +377,7 @@ class NiuDataCoordinator(DataUpdateCoordinator):
             "distance": latest.get("distance"),
             "avespeed": self.get_track_data("avespeed"),
             "ridingtime": latest.get("ridingtime"),
+            "power_consumption": latest.get("power_consumption"),
             "track_thumb": self.get_track_data("track_thumb"),
         }
 
