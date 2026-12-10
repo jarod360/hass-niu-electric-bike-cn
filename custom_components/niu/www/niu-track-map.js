@@ -132,6 +132,9 @@
           #trips .trip-label { flex:1; min-width:0; text-align:center; padding:8px 6px; }
           #trips span, #stats dd { min-width:0; overflow-wrap:anywhere; }
           #trips strong { display:block; font-size:13px; }
+          #trips .addresses { display:block; margin-top:5px; text-align:left; font-size:12px; color:var(--niu-muted); line-height:1.5; }
+          #trips .addresses span { display:block; }
+          #stats .address { grid-column:1 / -1; }
           #trips .metrics { display:flex; flex-wrap:wrap; justify-content:center; gap:4px; margin-top:4px; }
           #trips .power-row { display:block; margin-top:4px; }
           #trips small { color:var(--niu-text); padding:1px 6px; border-radius:999px; white-space:nowrap; background:color-mix(in srgb,var(--metric-color) 18%,var(--niu-surface)); }
@@ -221,6 +224,8 @@
       const facts = [
         ["time", "开始时间", this._time(track?.startTime)],
         ["time", "结束时间", this._time(track?.endTime)],
+        ["address", "起点地址", track?.start_address || "地址未解析"],
+        ["address", "终点地址", track?.end_address || "地址未解析"],
         ["distance", "行驶距离", formatDistance(track?.distance)],
         ["speed", "平均速度", formatSpeed(track?.avespeed)],
         ["duration", "骑行时长", formatDuration(track?.ridingtime)]
@@ -314,7 +319,14 @@
             badge.textContent = value;
             metrics.appendChild(badge);
           }
-          label.append(time, metrics);
+          const addresses = document.createElement("span");
+          addresses.className = "addresses";
+          for (const [title, value] of [["起点", t.start_address], ["终点", t.end_address]]) {
+            const row = document.createElement("span");
+            row.textContent = `${title}：${value || "地址未解析"}`;
+            addresses.appendChild(row);
+          }
+          label.append(time, addresses, metrics);
           const power = formatPowerConsumption(t.power_consumption);
           if (power) {
             const row = document.createElement("span");
@@ -354,6 +366,9 @@
           track_id:track.trackId, date:track.date, track_category:track.trackCategory
         });
         if (request !== this._request || !this.isConnected) return;
+        track.start_address = result.start_address || track.start_address;
+        track.end_address = result.end_address || track.end_address;
+        this._stats(track);
         const path = result.points.map(([lng,lat]) => this._config.coordinates === "wgs84"
           ? gpsToGcj(lng,lat) : [lng,lat]);
         if (path.length < 2) return this._status("轨迹点不足，无法绘制路线");

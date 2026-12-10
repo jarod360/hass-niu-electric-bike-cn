@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import time
 from typing import Any
 
 import requests
@@ -92,7 +93,7 @@ class NiuAPI:
 
         try:
             response = self._session.request(
-                method, url, headers=headers, timeout=DEFAULT_TIMEOUT, **kwargs
+                method, url, headers=headers, timeout=kwargs.pop("timeout", DEFAULT_TIMEOUT), **kwargs
             )
         except requests.exceptions.RequestException as err:
             raise NiuConnectionError(f"请求 {url} 失败 ({type(err).__name__})") from err
@@ -234,6 +235,28 @@ class NiuAPI:
             return url
         url = url.replace(THUMB_CDN_HOST, "app-api.niu.com")
         return url
+
+    def reverse_geocode(self, location: str) -> dict[str, Any]:
+        """Use the same signed, read-only NIU address lookup as the domestic app."""
+        lng, lat = location.split(",")
+        timestamp = int(time.time())
+        app_id = "android_lbs"
+        # Public application signing salt from the domestic app's LBS client.
+        salt = "JBXkx7ogHxmTxt"
+        sign = hashlib.md5(
+            f"{salt}app_id={app_id}&timestamp={timestamp}{salt}".encode()
+        ).hexdigest()
+        result = self._request(
+            "GET", self.api_base_url + "/v5/lbs/geocode/regeo",
+            token=self._token, ua=self._ua_full,
+            params={"lat": lat, "lng": lng, "timestamp": timestamp,
+                    "app_id": app_id, "sign": sign},
+            timeout=(5, 10),
+        )
+        data = result.get("data")
+        if not isinstance(data, dict):
+            raise NiuConnectionError("Invalid NIU address response")
+        return data
 
     def close(self) -> None:
         """释放连接池，在集成卸载时调用。"""

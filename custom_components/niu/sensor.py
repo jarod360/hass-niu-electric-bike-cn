@@ -45,6 +45,18 @@ a = 6378245.0  # 长半轴
 _LOGGER = logging.getLogger(__name__)
 
 SENSOR_TYPES = {
+    "CurrentAddress": [
+        "current_address", "", "address", SENSOR_TYPE_POS,
+        None, "mdi:map-marker", None,
+    ],
+    "LastTrackStartAddress": [
+        "last_track_start_address", "", "start_address", SENSOR_TYPE_TRACK,
+        None, "mdi:map-marker-outline", None,
+    ],
+    "LastTrackEndAddress": [
+        "last_track_end_address", "", "end_address", SENSOR_TYPE_TRACK,
+        None, "mdi:map-marker-check", None,
+    ],
     "FrontTirePressure": [
         "front_tire_pressure", "bar", "front.pressure", SENSOR_TYPE_TIRE,
         SensorDeviceClass.PRESSURE, "mdi:gauge", SensorStateClass.MEASUREMENT,

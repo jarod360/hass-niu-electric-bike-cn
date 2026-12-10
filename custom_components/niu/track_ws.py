@@ -12,6 +12,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_AMAP_KEY, CONF_AMAP_SECURITY, DOMAIN, get_conf
+from .address import address_text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,6 +76,10 @@ def trip_summary(track: dict, rewrite_thumb_url) -> dict:
         "ridingtime": track.get("ridingtime"),
         "power_consumption": track.get("power_consumption"),
         "track_thumb": rewrite_thumb_url(track.get("track_thumb")),
+        "startPoint": track.get("startPoint"),
+        "lastPoint": track.get("lastPoint"),
+        "start_address": address_text(track.get("start_address")) or address_text(track.get("startPoint")),
+        "end_address": address_text(track.get("end_address")) or address_text(track.get("lastPoint")),
     }
 
 
@@ -164,6 +169,9 @@ async def ws_tracks(hass, connection, msg):
                 trip_summary(track, coordinator.api.rewrite_thumb_url)
                 for track in _tracks_from_response(response)
             ]
+            for trip in trips:
+                await coordinator.address_resolver.enrich_trip(trip)
+            coordinator.save_trip_cache()
         connection.send_result(msg["id"], trips)
     except Exception:
         _LOGGER.exception("Unable to list NIU trips")
@@ -206,7 +214,14 @@ async def ws_track_detail(hass, connection, msg):
                 msg["track_category"],
             )
             points = track_points(response)
-        connection.send_result(msg["id"], {"points": points, "count": len(points)})
+        addresses = cached if cached is not None else trip_summary(response.get("data") or {}, coordinator.api.rewrite_thumb_url)
+        await coordinator.address_resolver.enrich_trip(addresses)
+        coordinator.save_trip_cache()
+        connection.send_result(msg["id"], {
+            "points": points, "count": len(points),
+            "start_address": addresses.get("start_address"),
+            "end_address": addresses.get("end_address"),
+        })
     except Exception:
         _LOGGER.exception("Unable to fetch NIU trip detail")
         connection.send_error(msg["id"], "api_error", "NIU trip detail failed; see HA logs")

@@ -15,6 +15,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import NiuAPI, NiuAuthError, NiuConnectionError
+from .address import AddressResolver
 from .const import (
     CONF_MONITORED_VARIABLES,
     CONF_PASSWORD,
@@ -100,6 +101,8 @@ class NiuDataCoordinator(DataUpdateCoordinator):
         self.recent_trips: list[dict] | None = None
         self._trip_cache_sn: str | None = None
         self._trip_store: Store[dict] = Store(hass, 1, f"niu.recent_trips.{config_entry.entry_id}")
+        self.address_resolver = AddressResolver(hass, self.api)
+        self.current_address: str | None = None
 
 
     # ------------------------------------------------------------------
@@ -251,6 +254,9 @@ class NiuDataCoordinator(DataUpdateCoordinator):
         self._data_moto = await self.hass.async_add_executor_job(
             self.api.get_motor_info, self.sn, self.token
         )
+        self.current_address = await self.address_resolver.resolve(
+            self._data_moto.get("data", {}).get("postion")
+        )
 
     async def _update_overall_info(self) -> None:
         self._data_moto_info = await self.hass.async_add_executor_job(
@@ -273,6 +279,11 @@ class NiuDataCoordinator(DataUpdateCoordinator):
     async def _async_setup(self) -> None:
         """Load saved routes before the first scheduled refresh."""
         saved = await self._trip_store.async_load()
+        if saved and isinstance(saved.get("addresses"), dict):
+            self.address_resolver.cache = {
+                k: v for k, v in list(saved["addresses"].items())[-256:]
+                if isinstance(k, str) and isinstance(v, str)
+            }
         if saved and isinstance(saved.get("trips"), list):
             self._trip_cache_sn = saved.get("sn")
             self.recent_trips = []
@@ -292,6 +303,10 @@ class NiuDataCoordinator(DataUpdateCoordinator):
             trip = trip_summary(item, self.api.rewrite_thumb_url)
             key = trip_key(trip)
             existing = previous.get(key)
+            if existing and existing.get("endTime") == trip.get("endTime"):
+                for field in ("start_address", "end_address"):
+                    trip[field] = trip.get(field) or existing.get(field)
+            await self.address_resolver.enrich_trip(trip)
             points = None
             if existing and existing["endTime"] == trip["endTime"] and not existing.get("points_pending"):
                 points = existing["points"]
@@ -314,9 +329,16 @@ class NiuDataCoordinator(DataUpdateCoordinator):
             recent.append(trip)
         if recent != self.recent_trips:
             self.recent_trips = recent
-            self._trip_store.async_delay_save(
-                lambda: {"sn": self._trip_cache_sn, "trips": self.recent_trips, "start_to_end": True}, 1
-            )
+        self.save_trip_cache()
+
+    def save_trip_cache(self) -> None:
+        """Persist endpoint addresses together with the existing route cache."""
+        self._trip_store.async_delay_save(
+            lambda: {
+                "sn": self._trip_cache_sn, "trips": self.recent_trips,
+                "start_to_end": True, "addresses": self.address_resolver.cache,
+            }, 1
+        )
 
     # ------------------------------------------------------------------
     # 取数（字段名沿用小牛 API 原样，含其自带的 postion 拼写）
@@ -344,6 +366,8 @@ class NiuDataCoordinator(DataUpdateCoordinator):
         return last_track.get(field)
 
     def get_position_data(self, field: str) -> Any:
+        if field == "address":
+            return self.current_address
         if not self._data_moto or "data" not in self._data_moto:
             return None
         # "postion" 是小牛 API 自己的拼写错误，不是笔误
@@ -359,7 +383,7 @@ class NiuDataCoordinator(DataUpdateCoordinator):
 
     @property
     def latest_track(self) -> dict[str, Any] | None:
-        tracks = _tracks_from_response(self._data_track_info or {}) or self.recent_trips
+        tracks = self.recent_trips or _tracks_from_response(self._data_track_info or {})
         return tracks[0] if tracks else None
 
     def track_attributes(self) -> dict[str, Any]:
@@ -374,6 +398,8 @@ class NiuDataCoordinator(DataUpdateCoordinator):
             "date": _track_date(latest),
             "startTime": latest.get("startTime"),
             "endTime": latest.get("endTime"),
+            "start_address": latest.get("start_address"),
+            "end_address": latest.get("end_address"),
             "distance": latest.get("distance"),
             "avespeed": self.get_track_data("avespeed"),
             "ridingtime": latest.get("ridingtime"),

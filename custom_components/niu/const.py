@@ -69,6 +69,9 @@ TIRE_SENSORS = (
 )
 
 AVAILABLE_SENSORS = [
+    "CurrentAddress",
+    "LastTrackStartAddress",
+    "LastTrackEndAddress",
     *TIRE_SENSORS,
     "BatteryCharge",
     "Isconnected",
@@ -99,6 +102,9 @@ AVAILABLE_SENSORS = [
 ]
 
 SENSOR_NAMES_ZH = {
+    "CurrentAddress": "当前位置地址",
+    "LastTrackStartAddress": "最后行程起点地址",
+    "LastTrackEndAddress": "最后行程终点地址",
     "FrontTirePressure": "前轮胎压",
     "FrontTireTemperature": "前轮胎温",
     "RearTirePressure": "后轮胎压",
