@@ -87,6 +87,8 @@
       this._listRequest = (this._listRequest || 0) + 1;
       this._request = (this._request || 0) + 1;
       if (this._map) { this._map.destroy(); this._map = null; }
+      this._addressObserver?.disconnect();
+      this._addressObserver = null;
       this._rendered = false;
     }
     async _render() {
@@ -132,9 +134,6 @@
           #trips .trip-label { flex:1; min-width:0; text-align:center; padding:8px 6px; }
           #trips span, #stats dd { min-width:0; overflow-wrap:anywhere; }
           #trips strong { display:block; font-size:13px; }
-          #trips .addresses { display:block; margin-top:5px; text-align:left; font-size:12px; color:var(--niu-muted); line-height:1.5; }
-          #trips .addresses span { display:block; }
-          #stats .address { grid-column:1 / -1; }
           #trips .metrics { display:flex; flex-wrap:wrap; justify-content:center; gap:4px; margin-top:4px; }
           #trips .power-row { display:block; margin-top:4px; }
           #trips small { color:var(--niu-text); padding:1px 6px; border-radius:999px; white-space:nowrap; background:color-mix(in srgb,var(--metric-color) 18%,var(--niu-surface)); }
@@ -148,6 +147,13 @@
           #status:empty { display:none; }
           #stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:10px 0 0; }
           #stats div { --metric-color:var(--niu-list); min-width:0; border-radius:var(--niu-radius); padding:8px 10px; background:color-mix(in srgb,var(--metric-color) 12%,var(--niu-surface)); }
+          #stats .route-addresses { grid-column:1 / -1; overflow:hidden; padding:0; background:none; }
+          #stats .route-addresses dd { display:flex; gap:8px; align-items:center; margin:0; font-size:var(--niu-address-size, 14px); line-height:1.4; }
+          #stats .route-addresses span { flex:none; box-sizing:border-box; padding:5px 8px; border-radius:min(10px,var(--niu-radius)); color:var(--niu-text); white-space:nowrap; background:color-mix(in srgb,var(--address-tint) 22%,var(--niu-surface)); }
+          #stats .route-addresses .start { --address-tint:var(--niu-trip-start,var(--niu-distance)); }
+          #stats .route-addresses .end { --address-tint:var(--niu-trip-end,var(--niu-speed)); }
+          #stats .route-addresses .stacked { flex-direction:column; align-items:stretch; gap:2px; }
+          #stats .route-addresses .stacked span { overflow:hidden; text-overflow:ellipsis; }
           #stats .distance { --metric-color:var(--niu-distance); }
           #stats .speed { --metric-color:var(--niu-speed); }
           #stats .duration { --metric-color:var(--niu-duration); }
@@ -220,12 +226,25 @@
       const options = {timeZone:this._hass?.config?.time_zone, hourCycle:"h23"};
       return timeOnly ? date.toLocaleTimeString("zh-CN", options) : date.toLocaleString("zh-CN", options);
     }
+    _fitAddresses() {
+      const line = this._element("stats").querySelector(".route-addresses dd");
+      if (!line?.clientWidth) return;
+      line.classList.remove("stacked");
+      for (let size = 14; size >= 11; size--) {
+        line.style.setProperty("--niu-address-size", `${size}px`);
+        if (line.scrollWidth <= line.clientWidth) return;
+      }
+      line.classList.add("stacked");
+      // A split row can afford larger type if each complete address fits.
+      for (let size = 14; size >= 11; size--) {
+        line.style.setProperty("--niu-address-size", `${size}px`);
+        if ([...line.children].every(label => label.scrollWidth <= label.clientWidth)) return;
+      }
+    }
     _stats(track) {
       const facts = [
         ["time", "开始时间", this._time(track?.startTime)],
         ["time", "结束时间", this._time(track?.endTime)],
-        ["address", "起点地址", track?.start_address || "地址未解析"],
-        ["address", "终点地址", track?.end_address || "地址未解析"],
         ["distance", "行驶距离", formatDistance(track?.distance)],
         ["speed", "平均速度", formatSpeed(track?.avespeed)],
         ["duration", "骑行时长", formatDuration(track?.ridingtime)]
@@ -234,6 +253,23 @@
       if (power) facts.push(["power", "耗电量", power]);
       const stats = this._element("stats");
       stats.replaceChildren();
+      const addresses = document.createElement("div");
+      addresses.className = "route-addresses";
+      const title = document.createElement("dt");
+      title.hidden = true;
+      title.textContent = "行程地址";
+      const line = document.createElement("dd");
+      for (const [kind, label, value] of [
+        ["start", "起点", track?.start_address],
+        ["end", "终点", track?.end_address]
+      ]) {
+        const address = document.createElement("span");
+        address.className = kind;
+        address.textContent = `${label}：${value || "地址未解析"}`;
+        address.title = address.textContent;
+        line.appendChild(address);
+      }
+      addresses.append(title, line);
       for (const [metric, label, value] of facts) {
         const box = document.createElement("div");
         box.className = metric;
@@ -243,6 +279,18 @@
         data.textContent = value;
         box.append(title, data);
         stats.appendChild(box);
+      }
+      stats.children[1].after(addresses);
+      this._fitAddresses();
+      if (!this._addressObserver) {
+        let lastWidth;
+        this._addressObserver = new ResizeObserver(([entry]) => {
+          const width = entry.contentRect.width;
+          if (width === lastWidth) return;
+          lastWidth = width;
+          this._fitAddresses();
+        });
+        this._addressObserver.observe(stats);
       }
     }
     _status(message) { const el=this.shadowRoot.getElementById("status"); if(el) el.textContent=message; }
@@ -319,14 +367,7 @@
             badge.textContent = value;
             metrics.appendChild(badge);
           }
-          const addresses = document.createElement("span");
-          addresses.className = "addresses";
-          for (const [title, value] of [["起点", t.start_address], ["终点", t.end_address]]) {
-            const row = document.createElement("span");
-            row.textContent = `${title}：${value || "地址未解析"}`;
-            addresses.appendChild(row);
-          }
-          label.append(time, addresses, metrics);
+          label.append(time, metrics);
           const power = formatPowerConsumption(t.power_consumption);
           if (power) {
             const row = document.createElement("span");
