@@ -166,7 +166,7 @@
           #stats .route-start { --metric-color:var(--niu-trip-start,#b45b85); }
           #stats .route-end { --metric-color:var(--niu-trip-end,#988326); }
           #stats .route-address dd { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-          #stats.addresses-stacked .route-address { grid-column:1 / -1; }
+          #stats .route-address dd.address-wrap { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; }
           #stats .distance { --metric-color:var(--niu-distance); }
           #stats .speed { --metric-color:var(--niu-speed); }
           #stats .duration { --metric-color:var(--niu-duration); }
@@ -242,25 +242,20 @@
     _fitAddresses() {
       const stats = this._element("stats");
       if (!stats.clientWidth) return;
-      const values = [...stats.querySelectorAll(".route-address dd")];
-      if (!values.length) return;
-      stats.classList.remove("addresses-stacked");
-      for (const value of values) value.style.removeProperty("font-size");
-      const normal = parseFloat(getComputedStyle(values[0]).fontSize);
-      const minimum = Math.min(normal, 11);
-      const fit = () => {
-        for (const value of values) value.style.removeProperty("font-size");
-        const fits = () => values.every(value => value.scrollWidth <= value.clientWidth);
-        if (fits()) return true;
+      for (const value of stats.querySelectorAll(".route-address dd")) {
+        value.classList.remove("address-wrap");
+        value.style.removeProperty("font-size");
+        if (value.scrollWidth <= value.clientWidth) continue;
+        const normal = parseFloat(getComputedStyle(value).fontSize);
+        const minimum = Math.min(normal, 11);
         for (let size = Math.max(minimum, Math.ceil(normal) - 1); ; size = Math.max(minimum, size - 1)) {
-          for (const value of values) value.style.fontSize = `${size}px`;
-          if (fits()) return true;
-          if (size <= minimum) return false;
+          value.style.fontSize = `${size}px`;
+          if (value.scrollWidth <= value.clientWidth) break;
+          if (size <= minimum) {
+            value.classList.add("address-wrap");
+            break;
+          }
         }
-      };
-      if (!fit()) {
-        stats.classList.add("addresses-stacked");
-        fit();
       }
     }
     _stats(track) {
