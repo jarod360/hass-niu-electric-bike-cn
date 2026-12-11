@@ -147,8 +147,8 @@
           #status:empty { display:none; }
           #stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:10px 0 0; }
           #stats div { --metric-color:var(--niu-list); min-width:0; border-radius:var(--niu-radius); padding:8px 10px; background:color-mix(in srgb,var(--metric-color) 12%,var(--niu-surface)); }
-          #stats .route-start { --metric-color:var(--niu-trip-start,var(--niu-distance)); }
-          #stats .route-end { --metric-color:var(--niu-trip-end,var(--niu-speed)); }
+          #stats .route-start { --metric-color:var(--niu-trip-start,#b45b85); }
+          #stats .route-end { --metric-color:var(--niu-trip-end,#988326); }
           #stats .route-address dd { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
           #stats.addresses-stacked .route-address { grid-column:1 / -1; }
           #stats .distance { --metric-color:var(--niu-distance); }
