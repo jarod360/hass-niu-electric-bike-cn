@@ -165,8 +165,13 @@
           #stats div { --metric-color:var(--niu-list); min-width:0; border-radius:var(--niu-radius); padding:8px 10px; background:color-mix(in srgb,var(--metric-color) 12%,var(--niu-surface)); }
           #stats .route-start { --metric-color:var(--niu-trip-start,#b45b85); }
           #stats .route-end { --metric-color:var(--niu-trip-end,#988326); }
-          #stats .route-address dd { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-          #stats .route-address dd.address-wrap { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; }
+          #stats .route-address dd { block-size:var(--niu-address-value-height, auto); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+          #stats .route-address dd.address-wrap {
+            display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+            white-space:normal; overflow-wrap:anywhere; margin-block-start:1px;
+            block-size:var(--niu-address-wrap-height, auto);
+            line-height:calc(var(--niu-address-wrap-height, 24px) / 2);
+          }
           #stats .distance { --metric-color:var(--niu-distance); }
           #stats .speed { --metric-color:var(--niu-speed); }
           #stats .duration { --metric-color:var(--niu-duration); }
@@ -242,6 +247,15 @@
     _fitAddresses() {
       const stats = this._element("stats");
       if (!stats.clientWidth) return;
+      // Reserve exactly the same value area as a one-line statistics card.
+      const reference = stats.querySelector(".distance dd");
+      if (!reference) return;
+      const valueHeight = reference.getBoundingClientRect().height;
+      if (!valueHeight) return;
+      const valueMargin = parseFloat(getComputedStyle(reference).marginBlockStart) || 0;
+      const wrapHeight = valueHeight + valueMargin - 1;
+      stats.style.setProperty("--niu-address-value-height", `${valueHeight}px`);
+      stats.style.setProperty("--niu-address-wrap-height", `${wrapHeight}px`);
       for (const value of stats.querySelectorAll(".route-address dd")) {
         value.classList.remove("address-wrap");
         value.style.removeProperty("font-size");
@@ -252,6 +266,7 @@
           value.style.fontSize = `${size}px`;
           if (value.scrollWidth <= value.clientWidth) break;
           if (size <= minimum) {
+            value.style.fontSize = `${Math.min(minimum, wrapHeight / 2)}px`;
             value.classList.add("address-wrap");
             break;
           }
