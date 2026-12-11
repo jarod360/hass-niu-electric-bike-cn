@@ -181,7 +181,10 @@
           #stats .duration { --metric-color:var(--niu-duration); }
           #stats .duration:last-child { grid-column:1 / -1; }
           #stats dt { color:var(--niu-muted); font-size:12px; }
-          #stats dd { margin:3px 0 0; font-weight:600; }
+          #stats dd {
+            margin:3px 0 0; font-weight:600;
+            -webkit-text-size-adjust:100%; text-size-adjust:100%;
+          }
         </style>
         <ha-card>
           <div id="list" class="bar" hidden>
@@ -266,6 +269,8 @@
       if (!reference) return;
       const lineHeight = reference.getBoundingClientRect().height;
       if (!lineHeight) return;
+      const normal = parseFloat(getComputedStyle(reference).fontSize);
+      if (!Number.isFinite(normal)) return;
       const padding = parseFloat(getComputedStyle(reference.parentElement).paddingBlockEnd) || 0;
       const wrapLineHeight = (lineHeight + Math.max(0, padding - 2)) / 2;
       stats.style.setProperty("--niu-address-line-height", `${lineHeight}px`);
@@ -273,9 +278,10 @@
       for (const value of stats.querySelectorAll(".route-address dd")) {
         const label = value.firstElementChild;
         value.classList.remove("address-wrap");
-        label.style.removeProperty("font-size");
+        // Use the actual size of a regular statistic, not the address span's inherited size.
+        value.style.fontSize = `${normal}px`;
+        label.style.fontSize = `${normal}px`;
         if (value.scrollWidth <= value.clientWidth) continue;
-        const normal = parseFloat(getComputedStyle(label).fontSize);
         const reduced = Math.max(normal - 1, Math.min(normal, 12));
         label.style.fontSize = `${reduced}px`;
         if (value.scrollWidth <= value.clientWidth) continue;
