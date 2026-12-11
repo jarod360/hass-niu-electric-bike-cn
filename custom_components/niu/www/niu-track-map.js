@@ -165,12 +165,16 @@
           #stats div { --metric-color:var(--niu-list); min-width:0; border-radius:var(--niu-radius); padding:8px 10px; background:color-mix(in srgb,var(--metric-color) 12%,var(--niu-surface)); }
           #stats .route-start { --metric-color:var(--niu-trip-start,#b45b85); }
           #stats .route-end { --metric-color:var(--niu-trip-end,#988326); }
-          #stats .route-address dd { block-size:var(--niu-address-value-height, auto); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-          #stats .route-address dd.address-wrap {
+          #stats .route-address dd {
+            position:relative; white-space:nowrap;
+            line-height:var(--niu-address-line-height, normal);
+          }
+          #stats .route-address dd.address-wrap { min-block-size:var(--niu-address-line-height); }
+          #stats .route-address dd.address-wrap > span {
+            position:absolute; inset-block-start:2px; inset-inline:0;
             display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
-            white-space:normal; overflow-wrap:anywhere; margin-block-start:1px;
-            block-size:var(--niu-address-wrap-height, auto);
-            line-height:calc(var(--niu-address-wrap-height, 24px) / 2);
+            white-space:normal; overflow-wrap:anywhere; overflow:hidden;
+            line-height:var(--niu-address-wrap-line-height);
           }
           #stats .distance { --metric-color:var(--niu-distance); }
           #stats .speed { --metric-color:var(--niu-speed); }
@@ -244,33 +248,39 @@
       const options = {timeZone:this._hass?.config?.time_zone, hourCycle:"h23"};
       return timeOnly ? date.toLocaleTimeString("zh-CN", options) : date.toLocaleString("zh-CN", options);
     }
+    _addressLabel(value) {
+      if (typeof value !== "string") return "地址未解析";
+      let label = value.trim();
+      // Strip balanced ASCII and full-width parentheses, from the innermost pair.
+      let previous;
+      do {
+        previous = label;
+        label = label.replace(/\([^()（）]*\)|（[^()（）]*）/g, "").trim();
+      } while (label !== previous);
+      return label || "地址未解析";
+    }
     _fitAddresses() {
       const stats = this._element("stats");
       if (!stats.clientWidth) return;
-      // Reserve exactly the same value area as a one-line statistics card.
       const reference = stats.querySelector(".distance dd");
       if (!reference) return;
-      const valueHeight = reference.getBoundingClientRect().height;
-      if (!valueHeight) return;
-      const valueMargin = parseFloat(getComputedStyle(reference).marginBlockStart) || 0;
-      const wrapHeight = valueHeight + valueMargin - 1;
-      stats.style.setProperty("--niu-address-value-height", `${valueHeight}px`);
-      stats.style.setProperty("--niu-address-wrap-height", `${wrapHeight}px`);
+      const lineHeight = reference.getBoundingClientRect().height;
+      if (!lineHeight) return;
+      const padding = parseFloat(getComputedStyle(reference.parentElement).paddingBlockEnd) || 0;
+      const wrapLineHeight = (lineHeight + Math.max(0, padding - 2)) / 2;
+      stats.style.setProperty("--niu-address-line-height", `${lineHeight}px`);
+      stats.style.setProperty("--niu-address-wrap-line-height", `${wrapLineHeight}px`);
       for (const value of stats.querySelectorAll(".route-address dd")) {
+        const label = value.firstElementChild;
         value.classList.remove("address-wrap");
-        value.style.removeProperty("font-size");
+        label.style.removeProperty("font-size");
         if (value.scrollWidth <= value.clientWidth) continue;
-        const normal = parseFloat(getComputedStyle(value).fontSize);
-        const minimum = Math.min(normal, 11);
-        for (let size = Math.max(minimum, Math.ceil(normal) - 1); ; size = Math.max(minimum, size - 1)) {
-          value.style.fontSize = `${size}px`;
-          if (value.scrollWidth <= value.clientWidth) break;
-          if (size <= minimum) {
-            value.style.fontSize = `${Math.min(minimum, wrapHeight / 2)}px`;
-            value.classList.add("address-wrap");
-            break;
-          }
-        }
+        const normal = parseFloat(getComputedStyle(label).fontSize);
+        const reduced = Math.max(normal - 1, Math.min(normal, 12));
+        label.style.fontSize = `${reduced}px`;
+        if (value.scrollWidth <= value.clientWidth) continue;
+        label.style.fontSize = `${Math.min(reduced, wrapLineHeight)}px`;
+        value.classList.add("address-wrap");
       }
     }
     _stats(track) {
@@ -293,10 +303,14 @@
         const title = document.createElement("dt");
         const data = document.createElement("dd");
         title.textContent = label;
-        data.textContent = value;
         if (metric === "route-start" || metric === "route-end") {
           box.classList.add("route-address");
           data.title = value;
+          const label = document.createElement("span");
+          label.textContent = this._addressLabel(value);
+          data.appendChild(label);
+        } else {
+          data.textContent = value;
         }
         box.append(title, data);
         stats.appendChild(box);
