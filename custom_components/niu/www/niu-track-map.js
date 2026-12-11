@@ -82,7 +82,20 @@
     get _latest() { return this._hass?.states?.[this._config.entity]?.attributes; }
     get _entryId() { return this._latest?.entry_id || this._config.entry_id; }
     getCardSize() { return 5; }
-    connectedCallback() { if (this._config) this._render(); }
+    connectedCallback() {
+      this.toggleAttribute("compact-popup", this._hasPopupTitle());
+      if (this._config) this._render();
+    }
+    _hasPopupTitle() {
+      // Browser Mod can wrap the card in HA elements with their own shadow roots.
+      for (let node = this; node; node = node.assignedSlot || node.parentElement || node.getRootNode().host) {
+        const name = node.localName;
+        if (name === "browser-mod-popup" || name?.startsWith("browser-mod-popup-")) {
+          return Boolean(node.title);
+        }
+      }
+      return false;
+    }
     disconnectedCallback() {
       this._listRequest = (this._listRequest || 0) + 1;
       this._request = (this._request || 0) + 1;
@@ -113,6 +126,9 @@
             min-width:0;
           }
           ha-card { display:block; padding:var(--niu-trip-padding, 12px); color:var(--niu-text); background:var(--niu-surface); border-radius:var(--niu-radius); box-shadow:none; border:0; }
+          /* The popup already supplies top padding; do not stack a second inset. */
+          :host([compact-popup]) { margin-block-start:var(--niu-trip-popup-top-offset, -8px); }
+          :host([compact-popup]) ha-card { padding-block-start:var(--niu-trip-popup-top-padding, 0px); }
           .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
           button { padding:7px 12px; max-width:100%; border-radius:var(--niu-radius); color:var(--niu-text); background:var(--niu-tint); border:1px solid var(--niu-outline); font:inherit; cursor:pointer; }
           button:focus-visible { outline:2px solid var(--niu-accent); outline-offset:-2px; }
